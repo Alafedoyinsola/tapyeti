@@ -711,6 +711,11 @@ test("TapYeti ERC-8004 public/agent-registration.json is valid, accurate, and ex
   );
   assert.equal(Array.isArray(json.services), true);
   assert.ok(json.services.length >= 1);
-  assert.deepEqual(json.registrations, []);
+  assert.deepEqual(json.registrations, [
+    {
+      agentId: 10177,
+      agentRegistry: "eip155:42220:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    },
+  ]);
   assert.doesNotMatch(raw, /\b10156\b/, "Must not reuse ProcureYeti agentId 10156");
 });
