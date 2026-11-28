@@ -28,6 +28,10 @@ import {
   buildReportOnlyCsp,
   buildSecurityHeaders,
 } from "../src/lib/security/headers.ts";
+import {
+  getSupabasePublicConfig,
+  sanitizeEnvValue,
+} from "../src/lib/supabase/env.ts";
 
 const REPO_ROOT = process.cwd();
 
@@ -868,4 +872,78 @@ test("M1 + P3 Wallet RPC Fallback & Live Chain Verification: enforces priority, 
   assert.match(walletVerifyRoute, /\.is\("consumed_at",\s*null\)/);
   assert.match(walletVerifyRoute, /\.gt\("expires_at",\s*verifiedAt\)/);
   assert.doesNotMatch(walletVerifyRoute, /transport:\s*http\(\)/);
+});
+
+test("Supabase Env Sanitization: strips leading UTF-8 BOM (U+FEFF) and whitespace across public and admin clients", async () => {
+  assert.equal(sanitizeEnvValue(undefined), "");
+  assert.equal(sanitizeEnvValue("\uFEFF  \r\n "), "");
+  assert.equal(
+    sanitizeEnvValue("\uFEFFhttps://example.supabase.co\r\n"),
+    "https://example.supabase.co"
+  );
+  assert.equal(
+    sanitizeEnvValue("\uFEFF\uFEFFsb_publishable_clean_key "),
+    "sb_publishable_clean_key"
+  );
+
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevPub = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const prevSecret = process.env.SUPABASE_SECRET_KEY;
+
+  // Spin up a local HTTP server to prove BOM-prefixed env vars never throw ByteString header errors
+  let observedApikey = null;
+  const mockSupabase = http.createServer((req, res) => {
+    observedApikey = req.headers.apikey ?? null;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify([]));
+  });
+  await new Promise((resolve) => mockSupabase.listen(0, "127.0.0.1", resolve));
+  const { port } = mockSupabase.address();
+
+  try {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = `\uFEFFhttp://127.0.0.1:${port} `;
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "\uFEFFsb_publishable_test_key\n";
+    process.env.SUPABASE_SECRET_KEY = "\uFEFFsb_secret_test_key\r\n";
+
+    const pub = getSupabasePublicConfig();
+    assert.equal(pub.url, `http://127.0.0.1:${port}`);
+    assert.equal(pub.publishableKey, "sb_publishable_test_key");
+
+    const { createAdminClient } = await import("../src/lib/supabase/admin.ts");
+    const admin = createAdminClient();
+    const { error } = await admin.from("payment_requests").select("id").limit(1);
+    assert.equal(error, null);
+    assert.equal(observedApikey, "sb_secret_test_key");
+
+    // BOM/whitespace-only values must still fail closed
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "\uFEFF   ";
+    assert.throws(
+      () => getSupabasePublicConfig(),
+      /Supabase public environment variables are missing/
+    );
+
+    process.env.SUPABASE_SECRET_KEY = "\uFEFF\n";
+    assert.throws(
+      () => createAdminClient(),
+      /Supabase server environment variables are missing/
+    );
+  } finally {
+    await new Promise((resolve) => mockSupabase.close(resolve));
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevPub === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = prevPub;
+    if (prevSecret === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = prevSecret;
+  }
+
+  for (const relPath of [
+    "src/lib/supabase/client.ts",
+    "src/lib/supabase/server.ts",
+    "src/lib/supabase/proxy.ts",
+    "src/lib/supabase/admin.ts",
+  ]) {
+    const src = fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
+    assert.match(src, /@\/lib\/supabase\/env/);
+  }
 });
