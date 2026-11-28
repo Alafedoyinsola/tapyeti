@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@altananetwork/sdk": "^1.2.0",
+    "@celo/attribution-tags": "^0.7.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
     "next": "16.4.6",

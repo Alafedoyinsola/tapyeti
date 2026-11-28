@@ -54,6 +54,10 @@ import {
   type TapYetiPaymentSession,
   type ValidatedRelayFeeQuote,
 } from "@/lib/altana/session-guard";
+import { withAttribution } from "@celo/attribution-tags";
+import {
+  TAPYETI_EVENT_ATTRIBUTION_TAG,
+} from "@/lib/celo/attribution";
 import {
   CELO_MAINNET_CHAIN_ID,
   CELO_MAINNET_USDT_ADDRESS,
@@ -616,7 +620,7 @@ export function PayCheckoutClient({
       const walletClient = createWalletClient({
         chain: celo,
         transport: custom(ethereum),
-      });
+      }).extend(withAttribution(TAPYETI_EVENT_ATTRIBUTION_TAG));
 
       const account =
         connectedAddress ??

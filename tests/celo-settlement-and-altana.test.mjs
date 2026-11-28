@@ -7,7 +7,21 @@ import {
   encodeEventTopics,
   getAddress,
 } from "viem";
-import { NATIVE_TOKEN } from "@altananetwork/sdk";
+import {
+  fromDataSuffix,
+  toDataSuffix,
+  withAttribution,
+} from "@celo/attribution-tags";
+import {
+  NATIVE_TOKEN,
+  attributionTag,
+} from "@altananetwork/sdk";
+import {
+  TAPYETI_ALTANA_APP_CODES,
+  TAPYETI_ATTRIBUTION_DATA_SUFFIX,
+  TAPYETI_EVENT_ATTRIBUTION_TAG,
+  tapYetiWalletAttribution,
+} from "../src/lib/celo/attribution.ts";
 import {
   CELO_MAINNET_CHAIN_ID,
   CELO_MAINNET_USDT_ADDRESS,
@@ -453,7 +467,11 @@ test("Altana SDK Celo Mainnet integration enforces least-privilege session permi
     "0x8004a169fb4a3325136eb29fa0ceb6d2e539a432"
   );
   assert.equal(TAPYETI_ERC8004_REGISTRY, summary.erc8004Registry);
-  assert.deepEqual(summary.attributionCodes, ["altana", TAPYETI_ALTANA_APP_CODE]);
+  assert.deepEqual(summary.attributionCodes, [
+    "altana",
+    TAPYETI_ALTANA_APP_CODE,
+    TAPYETI_EVENT_ATTRIBUTION_TAG,
+  ]);
 
   // USD₮ session permissions: selector-locked to transfer(address,uint256) with exact amount cap
   const usdtPerms = buildTapYetiPaymentSessionPermissions({
@@ -582,4 +600,117 @@ test("API routes and dashboard preserve PostgREST safety, RPC settlement authori
     /sb_secret_|sb_publishable_|eyJhbGci|https:\/\/[a-z0-9]{20}\.supabase\.co/i,
     ".env.example must not contain real keys or live Supabase project URLs"
   );
+});
+
+test("ERC-8021 attribution tags cover Browser Wallet (USD₮ + native CELO) and Altana SDK without weakening guards", async () => {
+  // 1. Assigned event suffix round-trips cleanly via @celo/attribution-tags
+  assert.equal(TAPYETI_EVENT_ATTRIBUTION_TAG, "celo_43f4a9848a4b");
+  assert.equal(
+    TAPYETI_ATTRIBUTION_DATA_SUFFIX,
+    toDataSuffix("celo_43f4a9848a4b")
+  );
+  const decodedEventSuffix = fromDataSuffix(TAPYETI_ATTRIBUTION_DATA_SUFFIX);
+  assert.ok(decodedEventSuffix);
+  assert.equal(decodedEventSuffix.schemaId, 0);
+  assert.deepEqual(decodedEventSuffix.codes, ["celo_43f4a9848a4b"]);
+
+  // 2. Browser Wallet extension tags BOTH USD₮ writeContract AND native CELO sendTransaction
+  const captured = { writeContract: null, sendTransaction: null };
+  const mockWalletClient = {
+    async writeContract(args) {
+      captured.writeContract = args;
+      return TX_HASH;
+    },
+    async sendTransaction(args) {
+      captured.sendTransaction = args;
+      return TX_HASH;
+    },
+  };
+  const attributedClient = {
+    ...mockWalletClient,
+    ...withAttribution(TAPYETI_EVENT_ATTRIBUTION_TAG)(mockWalletClient),
+  };
+  const helperClient = {
+    ...mockWalletClient,
+    ...tapYetiWalletAttribution(mockWalletClient),
+  };
+
+  await attributedClient.writeContract({
+    account: CUSTOMER,
+    address: CELO_MAINNET_USDT_ADDRESS,
+    abi: ERC20_PAYMENT_ABI,
+    functionName: "transfer",
+    args: [MERCHANT, BigInt("12500000")],
+  });
+  assert.ok(captured.writeContract?.dataSuffix);
+  assert.deepEqual(
+    fromDataSuffix(captured.writeContract.dataSuffix)?.codes,
+    ["celo_43f4a9848a4b"]
+  );
+
+  await helperClient.sendTransaction({
+    account: CUSTOMER,
+    to: MERCHANT,
+    value: BigInt("2500000000000000001"),
+  });
+  assert.ok(captured.sendTransaction?.data);
+  assert.deepEqual(
+    fromDataSuffix(captured.sendTransaction.data)?.codes,
+    ["celo_43f4a9848a4b"]
+  );
+
+  // 3. Checkout client wires withAttribution(TAPYETI_EVENT_ATTRIBUTION_TAG) onto Browser Wallet client
+  const checkoutSrc = fs.readFileSync(
+    path.join(REPO_ROOT, "src/components/checkout/pay-checkout-client.tsx"),
+    "utf8"
+  );
+  assert.match(
+    checkoutSrc,
+    /\.extend\(withAttribution\(TAPYETI_EVENT_ATTRIBUTION_TAG\)\)/
+  );
+
+  // 4. Altana configuration preserves BOTH "tapyeti" and "celo_43f4a9848a4b" alongside "altana"
+  assert.deepEqual(TAPYETI_ALTANA_APP_CODES, ["tapyeti", "celo_43f4a9848a4b"]);
+  const summary = getAltanaCeloConfigSummary();
+  assert.deepEqual(summary.attributionCodes, [
+    "altana",
+    "tapyeti",
+    "celo_43f4a9848a4b",
+  ]);
+  const altanaSuffix = attributionTag(summary.attributionCodes);
+  assert.deepEqual(fromDataSuffix(altanaSuffix)?.codes, [
+    "altana",
+    "tapyeti",
+    "celo_43f4a9848a4b",
+  ]);
+
+  // 5. Altana client keeps agentIdentity: false and passes TAPYETI_ALTANA_APP_CODES
+  const guardSrc = fs.readFileSync(
+    path.join(REPO_ROOT, "src/lib/altana/session-guard.ts"),
+    "utf8"
+  );
+  assert.match(guardSrc, /appCode:\s*TAPYETI_ALTANA_APP_CODES/);
+  assert.match(guardSrc, /agentIdentity:\s*false/);
+});
+
+test("TapYeti ERC-8004 public/agent-registration.json is valid, accurate, and excludes ProcureYeti agentId 10156", () => {
+  const regPath = path.join(REPO_ROOT, "public/agent-registration.json");
+  assert.equal(fs.existsSync(regPath), true, "public/agent-registration.json must exist");
+  const raw = fs.readFileSync(regPath, "utf8");
+  const json = JSON.parse(raw);
+
+  assert.equal(json.type, "https://eips.ethereum.org/EIPS/eip-8004#registration-v1");
+  assert.match(json.name, /TapYeti/i);
+  assert.match(json.description, /NFC/i);
+  assert.match(json.description, /QR/i);
+  assert.match(json.description, /USD₮/);
+  assert.match(json.description, /CELO/);
+  assert.equal(
+    json.agentRegistry,
+    "eip155:42220:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432"
+  );
+  assert.equal(Array.isArray(json.services), true);
+  assert.ok(json.services.length >= 1);
+  assert.deepEqual(json.registrations, []);
+  assert.doesNotMatch(raw, /\b10156\b/, "Must not reuse ProcureYeti agentId 10156");
 });

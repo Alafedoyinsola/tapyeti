@@ -18,10 +18,16 @@ import {
   CELO_MAINNET_USDT_ADDRESS,
   type AssetSymbol,
 } from "../celo/tokens.ts";
+import {
+  TAPYETI_ALTANA_APP_CODES,
+  TAPYETI_APP_ATTRIBUTION_CODE,
+  TAPYETI_EVENT_ATTRIBUTION_TAG,
+} from "../celo/attribution.ts";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-export const TAPYETI_ALTANA_APP_CODE = "tapyeti";
+export { TAPYETI_ALTANA_APP_CODES, TAPYETI_EVENT_ATTRIBUTION_TAG };
+export const TAPYETI_ALTANA_APP_CODE = TAPYETI_APP_ATTRIBUTION_CODE;
 export const TAPYETI_ALTANA_NETWORK = CELO;
 export const TAPYETI_ERC8004_REGISTRY: Address = getAddress(
   erc8004Registry(CELO_MAINNET_CHAIN_ID)
@@ -144,6 +150,6 @@ export function getAltanaCeloConfigSummary() {
     relayUrl: RELAY_URL,
     explorer: CELO.explorer,
     erc8004Registry: ERC8004_ADDRESSES[CELO_MAINNET_CHAIN_ID],
-    attributionCodes: attributionCodes(TAPYETI_ALTANA_APP_CODE),
+    attributionCodes: attributionCodes(TAPYETI_ALTANA_APP_CODES),
   } as const;
 }
