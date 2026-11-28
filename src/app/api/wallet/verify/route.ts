@@ -1,23 +1,17 @@
 ﻿import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  createPublicClient,
   getAddress,
-  http,
   isAddress,
   isHex,
   type Address,
 } from "viem";
-import { celo } from "viem/chains";
+import { verifyCeloWalletSignature } from "@/lib/celo/rpc";
+import { CELO_MAINNET_CHAIN_ID } from "@/lib/celo/tokens";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const CELO_CHAIN_ID = 42220;
-
-const publicClient = createPublicClient({
-  chain: celo,
-  transport: http(),
-});
+const CELO_CHAIN_ID = CELO_MAINNET_CHAIN_ID;
 
 function getExpectedOrigin(): string | null {
   const rawUrl = process.env.APP_URL;
@@ -206,16 +200,17 @@ export async function POST(request: NextRequest) {
 
     const walletAddress = getAddress(challenge.wallet_address) as Address;
 
-    let isValid: boolean;
+    const signatureCheck = await verifyCeloWalletSignature({
+      address: walletAddress,
+      message: challenge.message,
+      signature,
+    });
 
-    try {
-      isValid = await publicClient.verifyMessage({
-        address: walletAddress,
-        message: challenge.message,
-        signature,
-      });
-    } catch (error) {
-      console.error("Onchain wallet signature verification failed:", error);
+    if (!signatureCheck.ok) {
+      console.error(
+        "Onchain wallet signature verification unavailable:",
+        signatureCheck.reason
+      );
 
       return NextResponse.json(
         { error: "Could not verify the wallet signature on Celo. Please try again." },
@@ -223,7 +218,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!isValid) {
+    if (!signatureCheck.valid) {
       return NextResponse.json(
         { error: "The signature does not prove ownership of this wallet." },
         { status: 400 }

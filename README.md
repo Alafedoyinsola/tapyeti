@@ -66,6 +66,9 @@ Copy `.env.example` to `.env.local` and supply your values (never commit `.env.l
 | `SUPABASE_SECRET_KEY` | Yes | Server-only | Supabase secret (`service_role`) key for verified wallet updates and settlement RPCs |
 | `APP_URL` | Yes | Server-only | Canonical application origin for Origin/CSRF checks and wallet challenges |
 | `CELO_RPC_URL` | Optional | Server-only | Dedicated Celo Mainnet RPC endpoint (falls back to `https://forno.celo.org` and `https://celo-rpc.publicnode.com`) |
+| `UPSTASH_REDIS_REST_URL` | Yes (Production) | Server-only | Upstash Redis REST endpoint for atomic distributed rate limiting on public payment endpoints (production fails closed `503` if unset/malformed) |
+| `UPSTASH_REDIS_REST_TOKEN` | Yes (Production) | Server-only | Upstash Redis REST bearer token for distributed rate limiting |
+| `RATE_LIMIT_ALLOW_UNCONFIGURED` | Optional (`false` default) | Server-only | Deliberate opt-out allowing unconfigured rate limiting in temporary non-public staging; **must not** be enabled for public production traffic |
 
 ---
 

@@ -3,17 +3,77 @@ import {
   isValidPublicInvoiceId,
   type PublicPaymentRequest,
 } from "@/lib/payments/constants";
+import {
+  RATE_LIMIT_POLICIES,
+  buildRateLimitHeaders,
+  checkDistributedRateLimit,
+  extractTrustedClientIdentity,
+} from "@/lib/security/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ publicId: string }> }
 ) {
   const { publicId } = await context.params;
+  const clientIdentity = extractTrustedClientIdentity(request.headers);
+
   if (!isValidPublicInvoiceId(publicId)) {
+    const ipLimit = await checkDistributedRateLimit({
+      buckets: [
+        {
+          config: RATE_LIMIT_POLICIES.paymentStatus.perIp,
+          keySuffix: clientIdentity,
+        },
+      ],
+    });
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            ipLimit.status === "limited"
+              ? "Too many payment status requests. Please retry shortly."
+              : "Payment status checks are temporarily unavailable. Please retry shortly.",
+        },
+        {
+          status: ipLimit.httpStatus,
+          headers: buildRateLimitHeaders(ipLimit),
+        }
+      );
+    }
+
     return NextResponse.json(
       { error: "Invalid payment request identifier." },
       { status: 400 }
+    );
+  }
+
+  // Enforce distributed rate limits BEFORE hitting Supabase RPC.
+  const rateLimit = await checkDistributedRateLimit({
+    buckets: [
+      {
+        config: RATE_LIMIT_POLICIES.paymentStatus.perIp,
+        keySuffix: clientIdentity,
+      },
+      {
+        config: RATE_LIMIT_POLICIES.paymentStatus.perIpAndInvoice,
+        keySuffix: `${clientIdentity}:${publicId}`,
+      },
+    ],
+  });
+
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          rateLimit.status === "limited"
+            ? "Too many payment status requests. Please retry shortly."
+            : "Payment status checks are temporarily unavailable. Please retry shortly.",
+      },
+      {
+        status: rateLimit.httpStatus,
+        headers: buildRateLimitHeaders(rateLimit),
+      }
     );
   }
 
@@ -34,11 +94,14 @@ export async function GET(
   if (!row) {
     return NextResponse.json(
       { error: "Payment request not found." },
-      { status: 404 }
+      { status: 404, headers: buildRateLimitHeaders(rateLimit) }
     );
   }
 
-  return NextResponse.json({
-    invoice: row as PublicPaymentRequest,
-  });
+  return NextResponse.json(
+    {
+      invoice: row as PublicPaymentRequest,
+    },
+    { headers: buildRateLimitHeaders(rateLimit) }
+  );
 }

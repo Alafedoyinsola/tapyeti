@@ -1,15 +1,12 @@
 import {
-  createPublicClient,
   decodeEventLog,
-  fallback,
   getAddress,
-  http,
   isAddress,
   parseAbi,
   type Address,
   type Hex,
 } from "viem";
-import { celo } from "viem/chains";
+import { createCeloPublicClient } from "./rpc.ts";
 import {
   CELO_MAINNET_CHAIN_ID,
   CELO_MAINNET_USDT_ADDRESS,
@@ -504,20 +501,7 @@ export function verifyOnchainPaymentEvidence(params: {
 }
 
 function getCeloPublicClient() {
-  const transports = [];
-  const configuredRpc = process.env.CELO_RPC_URL?.trim();
-
-  if (configuredRpc) {
-    transports.push(http(configuredRpc, { timeout: 10_000 }));
-  }
-
-  transports.push(http("https://forno.celo.org", { timeout: 10_000 }));
-  transports.push(http("https://celo-rpc.publicnode.com", { timeout: 10_000 }));
-
-  return createPublicClient({
-    chain: celo,
-    transport: fallback(transports),
-  });
+  return createCeloPublicClient();
 }
 
 export type FetchedCeloEvidence =

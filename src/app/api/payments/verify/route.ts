@@ -11,6 +11,12 @@ import {
   normalizeTxHash,
   type MerchantPaymentRequest,
 } from "@/lib/payments/constants";
+import {
+  RATE_LIMIT_POLICIES,
+  buildRateLimitHeaders,
+  checkDistributedRateLimit,
+  extractTrustedClientIdentity,
+} from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 function getExpectedOrigin(): string | null {
@@ -61,6 +67,33 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const clientIdentity = extractTrustedClientIdentity(request.headers);
+
+  // Enforce IP-level distributed rate limit BEFORE parsing payload or touching DB/RPC.
+  const ipRateLimit = await checkDistributedRateLimit({
+    buckets: [
+      {
+        config: RATE_LIMIT_POLICIES.paymentVerify.perIp,
+        keySuffix: clientIdentity,
+      },
+    ],
+  });
+
+  if (!ipRateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          ipRateLimit.status === "limited"
+            ? "Too many payment verification attempts. Please wait briefly before retrying."
+            : "Payment verification is temporarily unavailable. Please retry shortly.",
+      },
+      {
+        status: ipRateLimit.httpStatus,
+        headers: buildRateLimitHeaders(ipRateLimit),
+      }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -95,6 +128,31 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "A valid 66-character 0x EVM transaction hash is required." },
       { status: 400 }
+    );
+  }
+
+  // Enforce per-(client, invoice) distributed rate limit BEFORE DB lookup and Celo RPC fetch.
+  const invoiceRateLimit = await checkDistributedRateLimit({
+    buckets: [
+      {
+        config: RATE_LIMIT_POLICIES.paymentVerify.perIpAndInvoice,
+        keySuffix: `${clientIdentity}:${publicId}`,
+      },
+    ],
+  });
+
+  if (!invoiceRateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          invoiceRateLimit.status === "limited"
+            ? "Too many verification attempts for this payment request. Please wait briefly before retrying."
+            : "Payment verification is temporarily unavailable. Please retry shortly.",
+      },
+      {
+        status: invoiceRateLimit.httpStatus,
+        headers: buildRateLimitHeaders(invoiceRateLimit),
+      }
     );
   }
 
