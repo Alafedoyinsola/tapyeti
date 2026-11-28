@@ -1,26 +1,192 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* TapYeti — "The Art of the Tap" Core Palette */
+  --navy: #0b162c;
+  --navy-elevated: #12213f;
+  --navy-soft: #1b2f56;
+  --navy-muted: #263c66;
+
+  --ivory: #f6f4ee;
+  --ivory-subtle: #eeebe2;
+  --ivory-deep: #e6e1d5;
+
+  --citron: #d4f234;
+  --citron-hover: #c5e41f;
+  --citron-soft: #edf7b4;
+  --citron-ink: #0b162c;
+
+  --surface: #ffffff;
+  --slate: #525e72;
+  --slate-muted: #6c778a;
+  --border: #dfdbd0;
+  --border-strong: #c9c3b5;
+
+  /* Semantic Status Tokens (WCAG AA+ contrast) */
+  --verified-bg: #e7f6ee;
+  --verified-border: #b7e1cc;
+  --verified-ink: #0e6343;
+
+  --pending-bg: #fef7e6;
+  --pending-border: #efd596;
+  --pending-ink: #7c4a08;
+
+  --danger-bg: #fff1f3;
+  --danger-border: #f5c2cd;
+  --danger-ink: #9b1636;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-navy: var(--navy);
+  --color-navy-elevated: var(--navy-elevated);
+  --color-navy-soft: var(--navy-soft);
+  --color-ivory: var(--ivory);
+  --color-ivory-subtle: var(--ivory-subtle);
+  --color-ivory-deep: var(--ivory-deep);
+  --color-citron: var(--citron);
+  --color-citron-hover: var(--citron-hover);
+  --color-citron-soft: var(--citron-soft);
+  --color-surface: var(--surface);
+  --color-slate: var(--slate);
+  --color-slate-muted: var(--slate-muted);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+
+  --color-background: var(--ivory);
+  --color-foreground: var(--navy);
+
+  --font-display: var(--font-bricolage);
+  --font-sans: var(--font-dm-sans);
+  --font-mono: var(--font-jetbrains-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 88px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  background-color: var(--ivory);
+  color: var(--navy);
+  font-family: var(--font-dm-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Crisp, accessible keyboard focus states */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+.focus-citron:focus-visible {
+  outline: 2px solid var(--citron);
+  outline-offset: 2px;
+}
+
+/* Display & tabular financial typography */
+.font-display-tight {
+  font-family: var(--font-bricolage), var(--font-dm-sans), system-ui, sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.tabular-figure {
+  font-family: var(--font-bricolage), var(--font-dm-sans), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.035em;
+}
+
+/* Restrained, tactile NFC tap impulse animations */
+@keyframes tapSignalPulse {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+@keyframes tapArcBreathe {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+@keyframes subtleSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-tap-pulse {
+  animation: tapSignalPulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-tap-arc {
+  animation: tapArcBreathe 3.4s ease-in-out infinite;
+}
+
+.animate-tap-arc-delayed {
+  animation: tapArcBreathe 3.4s ease-in-out 0.9s infinite;
+}
+
+.animate-subtle-spin {
+  animation: subtleSpin 0.85s linear infinite;
+}
+
+/* Subtle architectural grid hairlines used sparingly on editorial hero stages */
+.bg-tactile-grid {
+  background-image:
+    linear-gradient(to right, rgb(11 22 44 / 4.5%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(11 22 44 / 4.5%) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.bg-tactile-grid-dark {
+  background-image:
+    linear-gradient(to right, rgb(246 244 238 / 6%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(246 244 238 / 6%) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+/* Digital receipt serrated top/bottom accent line */
+.receipt-divider {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--border-strong) 0 5px,
+    transparent 5px 10px
+  );
+  height: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
