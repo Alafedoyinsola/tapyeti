@@ -1,106 +1,250 @@
-# TapYeti — Contactless Celo Merchant Checkout (NFC + QR)
+<div align="center">
 
-**TapYeti** turns any merchant counter into a non-custodial **Celo Mainnet** payment terminal. Merchants onboard with a verified business profile and cryptographically verified Celo receiving wallet, issue exact **USD₮** or **native CELO** payment requests, pin active invoices to a reusable **NFC NDEF / QR counter plaque**, and settle only after **independent backend RPC verification** confirms the transaction on Celo Mainnet.
+# 🦣 TapYeti
 
----
+### Tap a sticker. Pay in USD₮ on Celo. Get a receipt the blockchain backs up.
 
-## Core Architecture & Security Guarantees
+**Non-custodial NFC + QR checkout that turns any shop counter into a Celo Mainnet payment terminal. No card machine, no app to install, no middleman holding the money.**
 
-1. **Non-Custodial Merchant Onboarding & Wallet Proof**
-   - Merchants sign in via Supabase Auth, save their business identity, and prove ownership of their Celo Mainnet (`42220`) receiving address via a single-use, time-bound, origin-bound cryptographic challenge (`POST /api/wallet/challenge` → `POST /api/wallet/verify`).
-   - Merchant wallets cannot be directly overwritten from the browser; `wallet_address`, `wallet_verified_at`, and `wallet_chain_id` are updated exclusively through the verified backend endpoint.
+[**🚀 Live App → tapyeti.vercel.app**](https://tapyeti.vercel.app) · [How it works](#-how-it-works) · [Security model](#-security-why-a-fake-paid-is-impossible) · [Run it locally](#-quickstart)
 
-2. **Exact-Precision Celo Mainnet Assets (`src/lib/celo/tokens.ts`)**
-   - **Official Tether USD (USD₮):** `0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e` (ERC-20, 6 decimals, Celo Mainnet `42220`).
-   - **Native CELO:** Native coin transfer (`token_address = null`, 18 decimals, Celo Mainnet `42220`).
-   - Zero floating-point math: all amounts are parsed via `viem` (`parseUnits` / `formatUnits`), stored as PostgreSQL `numeric(78, 0)`, and exposed over PostgREST exclusively via `amount_atomic_text` (raw `amount_atomic` SELECT privilege is revoked to prevent IEEE-754 truncation on 18-decimal CELO).
+![Celo Mainnet](https://img.shields.io/badge/Celo-Mainnet%2042220-FCFF52?logo=celo&logoColor=black)
+![USD₮](https://img.shields.io/badge/USD%E2%82%AE-ERC--20-26A17B?logo=tether&logoColor=white)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres%2017-3ECF8E?logo=supabase&logoColor=white)
+![ERC-8004](https://img.shields.io/badge/ERC--8004-Agent%20%2310177-6E56CF)
+![Tests](https://img.shields.io/badge/tests-55%20passing-brightgreen)
 
-3. **Reusable NFC Counter Plaque & Public Checkout**
-   - Every verified merchant receives a permanent, non-guessable counter URL (`/c/[counterId]`) backed by `get_public_counter_checkout(p_public_counter_id)`.
-   - Tapping the counter sticker or scanning the counter QR redirects immediately to the merchant's pinned active invoice (`/pay/[publicId]`).
-   - Customers review the exact verified merchant name, destination wallet, asset, and amount, explicitly connect their wallet on Celo Mainnet (`42220`), and sign the exact transaction.
-
-4. **Independent Backend Settlement Verification (`POST /api/payments/verify`)**
-   - The verification endpoint accepts **only** `{ publicId, txHash }`. Browser-submitted amounts, recipients, payers, timestamps, and success claims are never trusted.
-   - The server fetches the transaction, receipt, and confirmed block header directly from Celo Mainnet RPC (`CELO_RPC_URL` with fallback to `https://forno.celo.org` and `https://celo-rpc.publicnode.com`) and verifies all 9 invariants:
-     1. Chain ID equals `42220` (Celo Mainnet)
-     2. Receipt `status === "success"`
-     3. Official USD₮ `Transfer(from, to, value)` log matches exact merchant recipient & atomic amount (supports both EOA and smart-wallet / Altana relayed transactions via `Transfer.from`), OR native CELO `tx.to` & `tx.value` match exact merchant recipient & wei amount
-     4. Non-zero payer address
-     5. Block timestamp inside `[created_at - 60s, min(expires_at, now + 60s)]` (anti-replay + late-verification of on-time blocks)
-     6. Global `tx_hash` uniqueness across all invoices (cross-invoice replay protection)
-   - Settlement writes execute exclusively via the `SECURITY DEFINER` PostgreSQL RPC `public.record_verified_payment_settlement(...)` with `service_role` direct table `UPDATE` revoked.
-
-5. **Altana Smart-Wallet Session Permissions & ERC-8004 Agent Identity (`src/lib/altana/config.ts`)**
-   - Integrated with `@altananetwork/sdk` (`^1.2.0`) targeting Celo Mainnet (`42220`), local KeyStore (`0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c`), Relay (`https://relay.altana.network`), and ERC-8021 attribution (`altana,tapyeti`).
-   - Least-privilege checkout session permissions: USD₮ sessions are selector-locked exclusively to `transfer(address,uint256)` on the official USD₮ contract with an exact invoice spend cap; native CELO sessions are locked to the verified merchant recipient and exact wei cap.
-   - Canonical ERC-8004 agent identity registration helpers on Celo Mainnet (`0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`) strictly scoped to `register(string,(string,bytes)[])` and `setAgentURI(uint256,string)`.
+</div>
 
 ---
 
-## Project Structure
+## 💡 The problem
 
-- `supabase/migrations/001_payment_requests.sql` — Idempotent PostgreSQL 17 migration (least-privilege ACLs, RLS, `payment_requests`, `public_counter_id`, atomic counter pinning RPC, public checkout RPCs, and verified settlement RPC).
-- `src/lib/celo/tokens.ts` — Official Celo Mainnet USD₮ & native CELO asset definitions and exact decimal/atomic validators.
-- `src/lib/celo/verify-payment.ts` — Deterministic onchain payment verifier, checkout payload builder, and Celo Mainnet RPC evidence fetcher.
-- `src/lib/altana/config.ts` — Altana SDK Celo Mainnet configuration, least-privilege session permissions, and ERC-8004 agent identity utilities.
-- `src/lib/payments/constants.ts` — Safe PostgREST projection columns (`PAYMENT_REQUEST_SAFE_COLUMNS`), validators, and shared types.
-- `src/app/dashboard/page.tsx` — Merchant workspace with onboarding checklist, verified wallet connection, live payment request creation/QR/counter pinning, and Celo + Altana readiness overview.
-- `src/app/pay/[publicId]/page.tsx` — Public customer checkout & verified digital receipt page.
-- `src/app/c/[counterId]/page.tsx` — Reusable NFC counter landing page resolving the active pinned invoice.
-- `src/app/api/payment-requests/` — Authenticated merchant invoice create, list, pin-to-counter, and cancel routes.
-- `src/app/api/payments/verify/route.ts` — Independent server-side Celo Mainnet transaction verification & settlement route.
-- `src/app/api/payments/[publicId]/status/route.ts` — Public read-only invoice status polling route.
-- `tests/` — Unit, migration contract, Celo settlement verification, Altana SDK permission, and API security boundary tests.
+Small merchants in Lagos, Nairobi, Manila and everywhere else in emerging markets are stuck:
 
----
+- **Card terminals** cost money up front, charge 1.5–3% per sale, and pay out days later.
+- **Bank transfers** mean "send me a screenshot." That screenshot can be faked, and checking it holds up the queue.
+- **Crypto checkout** usually means copying a 42-character address and hoping the customer typed the right amount on the right network.
 
-## Environment Variables
+Stablecoins on Celo already move money in seconds for under a cent. What's been missing is a **counter experience** that's as quick as tapping a card, and a way for the merchant to **know for certain** they got paid.
 
-Copy `.env.example` to `.env.local` and supply your values (never commit `.env.local`):
+## ✨ The solution
 
-| Variable | Required | Scope | Purpose |
-| --- | --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Public | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Public | Supabase publishable (anon) API key |
-| `SUPABASE_SECRET_KEY` | Yes | Server-only | Supabase secret (`service_role`) key for verified wallet updates and settlement RPCs |
-| `APP_URL` | Yes | Server-only | Canonical application origin for Origin/CSRF checks and wallet challenges |
-| `CELO_RPC_URL` | Optional | Server-only | Dedicated Celo Mainnet RPC endpoint (falls back to `https://forno.celo.org` and `https://celo-rpc.publicnode.com`) |
-| `UPSTASH_REDIS_REST_URL` | Yes (Production) | Server-only | Upstash Redis REST endpoint for atomic distributed rate limiting on public payment endpoints (production fails closed `503` if unset/malformed) |
-| `UPSTASH_REDIS_REST_TOKEN` | Yes (Production) | Server-only | Upstash Redis REST bearer token for distributed rate limiting |
-| `RATE_LIMIT_ALLOW_UNCONFIGURED` | Optional (`false` default) | Server-only | Deliberate opt-out allowing unconfigured rate limiting in temporary non-public staging; **must not** be enabled for public production traffic |
+TapYeti gives every merchant one **reusable NFC sticker / QR plaque** for their counter.
+
+1. The merchant types an amount → TapYeti creates an exact **USD₮ or CELO invoice** and **pins it to the counter**.
+2. The customer **taps the sticker** (or scans the QR) with their phone → the checkout opens in the browser, showing the verified business name, the amount and where the money goes.
+3. The customer approves **one exact transaction** from their own wallet.
+4. TapYeti's backend **checks the payment on Celo Mainnet itself** before marking it paid. It never trusts what the browser says.
+5. Merchant and customer both see a **receipt backed by an onchain transaction**.
+
+Funds go **straight from the customer's wallet to the merchant's wallet**. TapYeti never holds them.
 
 ---
 
-## Local Development & Verification
+## 🎯 Why it stands out
 
-```bash
-# Install dependencies
-npm install
+| | |
+|---|---|
+| 📲 **Works with what people already carry** | NFC tap or QR scan opens a normal web page. Nothing to install, for the customer or the merchant. |
+| 🔒 **"Paid" means paid** | Settlement happens only after the server independently fetches the tx, receipt and block from Celo RPC and checks every invariant. A screenshot or a tampered browser can't fake it. |
+| 🏦 **Fully non-custodial** | Money moves wallet to wallet. Merchants prove they own their receiving wallet with a signed challenge. |
+| 🎯 **Exact amounts, no rounding** | BigInt math via `viem`, stored as `numeric(78,0)`. 18-decimal CELO amounts never lose precision to floating point. |
+| 🧾 **One sticker, endless sales** | The counter URL never changes. The merchant just pins the next invoice. |
+| 🤖 **Ready for agents** | Altana smart-wallet session permissions with tight spend caps, and TapYeti is registered as **ERC-8004 agent #10177** on Celo Mainnet. |
+| 🛡️ **Hardened like production** | RLS, `SECURITY DEFINER` RPCs, revoked direct writes, distributed rate limiting, CSP, origin/CSRF checks, and replay protection. |
 
-# Run unit, migration-contract, Celo verification, Altana, and API security tests
-node --test tests/payment-requests.test.mjs tests/celo-settlement-and-altana.test.mjs
+---
 
-# Static typecheck & lint
-npx tsc --noEmit
-npm run lint
+## 🔁 How it works
 
-# Production build (Next.js 16 with cacheComponents)
-npm run build
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Merchant
+    participant D as TapYeti Dashboard
+    participant DB as Supabase (Postgres + RLS)
+    actor C as Customer phone
+    participant W as Customer wallet
+    participant CELO as Celo Mainnet
+    participant API as /api/payments/verify
 
-# Start local dev server
-npm run dev
+    M->>D: Create invoice (e.g. 5.00 USD₮, 15 min)
+    D->>DB: Insert payment_request + pin to counter
+    C->>D: Tap NFC sticker / scan QR → /c/ctr_…
+    D->>C: Redirect to /pay/inv_… (merchant, amount, wallet)
+    C->>W: Approve exact transfer
+    W->>CELO: USD₮ transfer / native CELO send
+    C->>API: { publicId, txHash } (nothing else trusted)
+    API->>CELO: Fetch tx, receipt, block header via RPC
+    API->>API: Check every settlement invariant
+    API->>DB: record_verified_payment_settlement(...)
+    DB-->>M: Invoice ✅ PAID (live status)
+    DB-->>C: Receipt backed by an onchain transaction
 ```
 
-### Database Migration
+### The merchant journey
+1. **Sign up** (Supabase Auth) and save a business profile.
+2. **Verify the receiving wallet** by signing a single-use, time-bound, origin-bound challenge (`/api/wallet/challenge` → `/api/wallet/verify`).
+3. **Get a permanent counter link** `/c/ctr_<128-bit random>`. Write it to any NFC sticker or print the QR.
+4. **Create invoices** in USD₮ or CELO, with an optional memo and an expiry of 5, 15, 30 or 60 minutes.
+5. **Pin one invoice to the counter**, watch it flip to *Paid*, then pin the next.
 
-Apply `supabase/migrations/001_payment_requests.sql` once in the target Supabase PostgreSQL 17 database and refresh the PostgREST schema cache (`NOTIFY pgrst, 'reload schema';`). The migration is fully idempotent and validated against PostgreSQL 17.12 with 76/76 SQL-level security, ACL, RLS, concurrency, and settlement assertions.
+### The customer journey
+Tap → review the verified merchant, amount and destination → connect wallet on Celo (42220) → approve → done. **No account and no app.**
 
 ---
 
-## Tech Stack & Attribution
+## 🔐 Security: why a fake "paid" is impossible
 
-- **Framework:** Next.js 16 (App Router, `cacheComponents`), React 19, TypeScript, Tailwind CSS v4
-- **Blockchain:** Celo Mainnet (`42220`), Official Tether USD (`USD₮`), Native `CELO`, `viem`
-- **Smart-Wallet & Agent Identity:** Altana (`@altananetwork/sdk`, ERC-8004, ERC-8021 `altana,tapyeti`)
-- **Backend & Auth:** Supabase Auth, PostgreSQL 17, Row Level Security & `SECURITY DEFINER` RPCs
+The verify endpoint accepts **only** `{ publicId, txHash }`. Amounts, recipients, payers and success flags sent by the browser are **ignored**. The server rebuilds the truth from Celo Mainnet ([`src/lib/celo/verify-payment.ts`](src/lib/celo/verify-payment.ts)) and rejects the payment unless **all** of these hold:
+
+| # | Invariant | Blocks |
+|---|---|---|
+| 1 | Invoice is still `pending`, not paid or cancelled | Double settlement |
+| 2 | Chain ID is `42220` for both the network and the tx | Testnet / wrong-chain payments |
+| 3 | Receipt `status === "success"` | Reverted txs |
+| 4 | Confirmed block number and timestamp exist | Unconfirmed or pending txs |
+| 5 | Block time ≥ invoice creation − 60s | Reusing an old payment |
+| 6 | Block time ≤ invoice expiry, and not in the future | Late or forged timing |
+| 7 | **USD₮:** official contract `Transfer` log pays the exact merchant the exact atomic amount · **CELO:** `tx.to` and `tx.value` match exactly | Wrong token, wrong recipient, underpayment |
+| 8 | Payer is a real, non-zero address (smart wallets and relayed txs are supported via `Transfer.from`) | Malformed evidence |
+| 9 | `tx_hash` is **globally unique** across all invoices (DB constraint) | One payment settling two invoices |
+
+Only then does the **`SECURITY DEFINER`** Postgres function `record_verified_payment_settlement(...)` write the settlement. Even the `service_role` has had its direct `UPDATE` rights on invoices **revoked**.
+
+**Database hardening** ([`supabase/migrations/001_payment_requests.sql`](supabase/migrations/001_payment_requests.sql)):
+- Row Level Security on every table. Merchants can only see and change their own rows.
+- Wallet columns can be written **only** by the verified-signature backend path. The browser can't overwrite them.
+- Public IDs (`inv_…`, `ctr_…`) are 128-bit CSPRNG tokens, so internal UUIDs never show up in a URL or sticker.
+- Raw `amount_atomic` `SELECT` is revoked. Clients read the exact `amount_atomic_text` instead.
+- The idempotent migration is validated against PostgreSQL 17 with 76 SQL-level ACL, RLS, concurrency and settlement assertions.
+
+**App hardening:** atomic Upstash Redis rate limiting (Lua fixed window) on public payment endpoints that **fails closed** (HTTP 503) in production, Origin/CSRF checks, a CSP and security headers, and multiple Celo RPCs with fallback (`forno.celo.org`, `celo-rpc.publicnode.com`).
+
+---
+
+## 🤖 Altana smart wallets and ERC-8004 agent identity
+
+TapYeti is built for a future where **AI agents and smart wallets pay at the counter too**.
+
+- **`@altananetwork/sdk`** on Celo Mainnet with Relay `relay.altana.network` and **ERC-8021 attribution** (`altana,tapyeti`).
+- **Least-privilege session keys:** a USD₮ session can call **only** `transfer(address,uint256)` on the official USD₮ contract, up to the exact invoice amount. A CELO session is locked to the verified merchant and capped at the exact wei amount.
+- **ERC-8004 identity:** TapYeti is registered as **agent `#10177`** in the canonical registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` on Celo Mainnet ([`public/agent-registration.json`](public/agent-registration.json)).
+
+---
+
+## 🌍 Why Celo
+
+- **Mobile-first, stablecoin-native.** Built for the phones and markets TapYeti targets.
+- **Fees well under a cent and fast finality,** so a 500-naira coffee is worth settling onchain.
+- **Official USD₮ on Celo** (`0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`, 6 decimals) gives merchants a dollar-stable unit of account.
+
+---
+
+## 🧱 Tech stack
+
+| Layer | Tools |
+|---|---|
+| Frontend | Next.js 16 (App Router, `cacheComponents`), React 19, TypeScript, Tailwind CSS v4 |
+| Chain | Celo Mainnet (42220), USD₮ ERC-20, native CELO, `viem`, `@celo/attribution-tags` |
+| Smart wallets / agents | Altana SDK, ERC-8004, ERC-8021 |
+| Backend | Supabase Auth, PostgreSQL 17, RLS, `SECURITY DEFINER` RPCs |
+| Infra | Vercel, Upstash Redis (rate limiting) |
+
+## 🗂️ Project structure
+
+```
+src/
+├── app/
+│   ├── c/[counterId]/         # NFC/QR counter → redirects to the pinned invoice
+│   ├── pay/[publicId]/        # Customer checkout + verified receipt
+│   ├── dashboard/             # Merchant workspace: onboarding, wallet, invoices, plaque
+│   └── api/
+│       ├── wallet/            # challenge → verify (signed ownership proof)
+│       ├── payment-requests/  # create, list, activate (pin), cancel
+│       └── payments/          # verify (onchain settlement), [publicId]/status
+├── lib/
+│   ├── celo/                  # tokens, RPC fallback, payment verifier, attribution
+│   ├── altana/                # SDK config, session permissions, ERC-8004 helpers
+│   ├── security/              # rate limiting, CSP / security headers
+│   └── supabase/              # browser, server, admin clients
+supabase/migrations/           # Idempotent, least-privilege Postgres 17 migration
+tests/                         # 55 tests: settlement, Altana permissions, security, SQL contract
+```
+
+---
+
+## ⚡ Quickstart
+
+**Prerequisites:** Node.js 22+, a Supabase project, and a Celo wallet (MetaMask, Valora, MiniPay or any injected wallet).
+
+```bash
+git clone https://github.com/Alafedoyinsola/tapyeti.git
+cd tapyeti
+npm install
+cp .env.example .env.local   # fill in the values below
+npm run dev                  # → http://localhost:3000
+```
+
+### Database
+Run [`supabase/migrations/001_payment_requests.sql`](supabase/migrations/001_payment_requests.sql) once in the Supabase SQL editor (as `postgres`), then refresh the PostgREST cache:
+
+```sql
+NOTIFY pgrst, 'reload schema';
+```
+
+The migration is idempotent and safe to re-run. Read the pre-deployment checks in its header first.
+
+### Environment variables
+
+| Variable | Required | Scope | Purpose |
+|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | ✅ | Public | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | ✅ | Public | Supabase publishable (anon) key |
+| `SUPABASE_SECRET_KEY` | ✅ | Server | `service_role` key for wallet verification and settlement RPCs |
+| `APP_URL` | ✅ | Server | Canonical origin for CSRF checks and wallet challenges |
+| `CELO_RPC_URL` | Optional | Server | Dedicated Celo RPC (falls back to Forno and PublicNode) |
+| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | ✅ in prod | Server | Distributed rate limiting (fails closed if missing) |
+| `RATE_LIMIT_ALLOW_UNCONFIGURED` | Optional | Server | `true` only for private staging. **Never** in public production |
+
+> ⚠️ Never commit `.env.local` or your `SUPABASE_SECRET_KEY`.
+
+---
+
+## 🧪 Testing
+
+```bash
+node --test tests/*.test.mjs   # 55 tests across 4 suites
+npx tsc --noEmit                # typecheck
+npm run lint                    # ESLint
+npm run build                   # production build
+```
+
+| Suite | What it covers |
+|---|---|
+| `payment-requests.test.mjs` | Exact atomic amount parsing, asset rules, migration contract |
+| `celo-settlement-and-altana.test.mjs` | Onchain verification: wrong chain, revert, underpay, replay, expiry |
+| `altana-session-permissions.test.mjs` | Selector-locked, spend-capped session permissions and ERC-8004 scope |
+| `security-hardening.test.mjs` | Rate limiting fail-closed, CSP and headers, API trust boundaries |
+
+---
+
+## 🗺️ Roadmap
+
+- [ ] More Celo stablecoins (USDC, cUSD) and local-currency display (₦, KSh, ₱)
+- [ ] Merchant sales history, CSV export and daily summaries
+- [ ] Push / sound alert at the counter the moment an invoice is paid
+- [ ] Multi-staff counters and multiple plaques per business
+- [ ] Agent-to-merchant payments through ERC-8004 reputation
+
+---
+
+<div align="center">
+
+**TapYeti: a contactless checkout that settles straight to the merchant's wallet, for the next billion merchants.**
+
+Built on Celo 💛
+
+</div>
