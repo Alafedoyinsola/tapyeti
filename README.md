@@ -206,8 +206,10 @@ The migration is idempotent and safe to re-run. Read the pre-deployment checks i
 | `SUPABASE_SECRET_KEY` | ✅ | Server | `service_role` key for wallet verification and settlement RPCs |
 | `APP_URL` | ✅ | Server | Canonical origin for CSRF checks and wallet challenges |
 | `CELO_RPC_URL` | Optional | Server | Dedicated Celo RPC (falls back to Forno and PublicNode) |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | ✅ in prod | Server | Distributed rate limiting (fails closed if missing) |
+| `UPSTASH_REDIS_REST_URL` | ✅ in prod | Server | Upstash Redis REST URL for distributed rate limiting (fails closed if missing) |
+| `UPSTASH_REDIS_REST_TOKEN` | ✅ in prod | Server | Upstash Redis REST token |
 | `RATE_LIMIT_ALLOW_UNCONFIGURED` | Optional | Server | `true` only for private staging. **Never** in public production |
+| `RATE_LIMIT_TRUST_CLOUDFLARE` | Optional | Server | `true` to key rate limits on `cf-connecting-ip` when deployed behind Cloudflare instead of Vercel |
 
 > ⚠️ Never commit `.env.local` or your `SUPABASE_SECRET_KEY`.
 
