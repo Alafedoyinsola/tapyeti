@@ -202,7 +202,7 @@ src/
 │   ├── security/              # rate limiting, CSP / security headers
 │   └── supabase/              # browser, server, admin clients
 supabase/migrations/           # Idempotent, least-privilege Postgres 17 migration
-tests/                         # 86 tests: settlement, Altana permissions, security, SQL contract, wallet links, cNGN
+tests/                         # 105 tests: settlement, Altana permissions and saved wallets, security, SQL contract, wallet links, cNGN
 ```
 
 ---
@@ -249,8 +249,8 @@ The migration is idempotent and safe to re-run. Read the pre-deployment checks i
 ## 🧪 Testing
 
 ```bash
-node --test tests/*.test.mjs   # 86 tests across 7 files
-npx tsc --noEmit                # typecheck
+npm test                        # 105 tests across 8 files (Node 22.18+)
+npm run typecheck               # tsc --noEmit
 npm run lint                    # ESLint
 npm run build                   # production build
 ```
@@ -263,6 +263,7 @@ npm run build                   # production build
 | `security-hardening.test.mjs` | Rate limiting fail-closed, CSP and headers, API trust boundaries |
 | `wallet-deeplinks.test.mjs` | "Open in your wallet" links (MetaMask, Trust Wallet, Coinbase Wallet) and MiniPay detection |
 | `cngn-asset.test.mjs` | cNGN amounts and limits, payment payloads, settlement (wrong token, spoofed token, underpayment, revert) and the `002` migration |
+| `saved-altana-wallets.test.mjs` | Saved Altana wallets per device (public credential only), reopening wallets before their first payment, and the Altana setup-failure message |
 | `hydration-safety.test.mjs` | Dates and countdowns render the same on the server and in the browser (no React #418) |
 
 ---
