@@ -13,6 +13,7 @@
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%2017-3ECF8E?logo=supabase&logoColor=white)
 ![ERC-8004](https://img.shields.io/badge/ERC--8004-Agent%20%2310177-6E56CF)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/Alafedoyinsola/tapyeti/actions/workflows/ci.yml/badge.svg)](https://github.com/Alafedoyinsola/tapyeti/actions/workflows/ci.yml)
 ![Tests](https://img.shields.io/badge/tests-107%20passing-brightgreen)
 
@@ -296,6 +297,10 @@ GitHub Actions runs lint, typecheck, the tests and `npm audit` on every push ([`
 - [ ] Push / sound alert at the counter the moment an invoice is paid
 - [ ] Multi-staff counters and multiple plaques per business
 - [ ] Agent-to-merchant payments through ERC-8004 reputation
+
+## 📄 License
+
+[MIT](LICENSE). Use it, fork it, build on it.
 
 ---
 
