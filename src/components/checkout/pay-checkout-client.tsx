@@ -62,6 +62,13 @@ import {
   type TapYetiPaymentSession,
   type ValidatedRelayFeeQuote,
 } from "@/lib/altana/session-guard";
+import {
+  forgetAltanaWallet,
+  parseSavedAltanaWallets,
+  readSavedAltanaWalletsRaw,
+  rememberAltanaWallet,
+  subscribeSavedAltanaWallets,
+} from "@/lib/altana/saved-wallets";
 import { withAttribution } from "@celo/attribution-tags";
 import {
   TAPYETI_EVENT_ATTRIBUTION_TAG,
@@ -80,6 +87,7 @@ import {
   isMiniPayProvider,
 } from "@/lib/payments/wallet-deeplinks";
 import {
+  CELOSCAN_ADDRESS_BASE_URL,
   CELOSCAN_TX_BASE_URL,
   formatShortAddress,
   formatShortTxHash,
@@ -217,6 +225,19 @@ export function PayCheckoutClient({
   const [manualTxHash, setManualTxHash] = useState("");
   const [showManualVerify, setShowManualVerify] = useState(false);
   const [copiedRecipient, setCopiedRecipient] = useState(false);
+  const [copiedAltanaAddress, setCopiedAltanaAddress] = useState<string | null>(
+    null
+  );
+  // Altana wallets this device has used before (public addresses only).
+  const savedAltanaWalletsRaw = useSyncExternalStore(
+    subscribeSavedAltanaWallets,
+    () => readSavedAltanaWalletsRaw(),
+    () => null
+  );
+  const savedAltanaWallets = useMemo(
+    () => parseSavedAltanaWallets(savedAltanaWalletsRaw),
+    [savedAltanaWalletsRaw]
+  );
   const [copiedPaymentLink, setCopiedPaymentLink] = useState(false);
   // null during server render and hydration; the browser's values after that.
   const walletEnv = useSyncExternalStore(
@@ -570,6 +591,17 @@ export function PayCheckoutClient({
     }
   }
 
+  async function copyAltanaAddress(address: string) {
+    if (!navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopiedAltanaAddress(address);
+      window.setTimeout(() => setCopiedAltanaAddress(null), 2000);
+    } catch {
+      setCopiedAltanaAddress(null);
+    }
+  }
+
   async function connectWallet() {
     setStage("connecting");
     setError("");
@@ -920,6 +952,15 @@ export function PayCheckoutClient({
 
   async function connectAltanaPasskeyWallet(mode: "create" | "recover") {
     if (actionInFlightRef.current) return;
+    if (
+      mode === "create" &&
+      savedAltanaWallets.length > 0 &&
+      !window.confirm(
+        `This device already has a TapYeti Altana wallet (${formatShortAddress(savedAltanaWallets[0].address)}). A new wallet is a separate, empty address, and funds in the old one stay there. Create a new wallet anyway?`
+      )
+    ) {
+      return;
+    }
     actionInFlightRef.current = true;
     setStage("connecting");
     setError("");
@@ -950,6 +991,7 @@ export function PayCheckoutClient({
       };
       setAltanaAccount(connected);
       setAltanaSession(null);
+      rememberAltanaWallet(wallet.address);
 
       const bal = await refreshAltanaBalancesAndRecovery(wallet);
 
@@ -2041,6 +2083,69 @@ export function PayCheckoutClient({
 
                 {!altanaAccount ? (
                   <div className="space-y-2.5">
+                    {savedAltanaWallets.length > 0 && (
+                      <div className="rounded-xl border border-[#b7e1cc] bg-[#e7f6ee]/60 px-3.5 py-3 text-xs">
+                        <p className="font-semibold text-[#0e6343]">
+                          {savedAltanaWallets.length === 1
+                            ? "Your Altana wallet on this device"
+                            : "Your Altana wallets on this device"}
+                        </p>
+                        <div className="mt-2 space-y-2">
+                          {savedAltanaWallets.map((saved) => (
+                            <div
+                              key={saved.address}
+                              className="rounded-lg border border-[#b7e1cc] bg-surface/80 px-2.5 py-2"
+                            >
+                              <p className="break-all font-mono text-[11px] font-semibold text-navy">
+                                {saved.address}
+                              </p>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold">
+                                <button
+                                  type="button"
+                                  onClick={() => copyAltanaAddress(saved.address)}
+                                  className="inline-flex items-center gap-1 text-navy hover:underline"
+                                >
+                                  <TapIcon
+                                    name={
+                                      copiedAltanaAddress === saved.address
+                                        ? "check"
+                                        : "copy"
+                                    }
+                                    className="h-3 w-3 text-slate"
+                                  />
+                                  <span>
+                                    {copiedAltanaAddress === saved.address
+                                      ? "Copied"
+                                      : "Copy address"}
+                                  </span>
+                                </button>
+                                <a
+                                  href={`${CELOSCAN_ADDRESS_BASE_URL}${saved.address}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-slate hover:text-navy hover:underline"
+                                >
+                                  View on Celoscan
+                                </a>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => forgetAltanaWallet(saved.address)}
+                                  className="text-slate hover:text-navy hover:underline disabled:opacity-50"
+                                >
+                                  Remove from this device
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="mt-2 text-[11px] leading-relaxed text-slate">
+                          To fund it, send USD₮ (and a little CELO for fees) on
+                          the Celo network to this address. Then sign in with
+                          the same passkey below.
+                        </p>
+                      </div>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
@@ -2055,7 +2160,11 @@ export function PayCheckoutClient({
                       ) : (
                         <>
                           <TapIcon name="key" className="h-4 w-4 text-citron" />
-                          <span>Sign in with Altana Passkey</span>
+                          <span>
+                            {savedAltanaWallets.length > 0
+                              ? "Open my Altana wallet (Passkey)"
+                              : "Sign in with Altana Passkey"}
+                          </span>
                         </>
                       )}
                     </button>
@@ -2078,19 +2187,48 @@ export function PayCheckoutClient({
                         <span className="font-semibold text-[#0e6343]">
                           Altana Smart Wallet
                         </span>
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-mono font-semibold text-navy">
-                            {formatShortAddress(altanaAccount.wallet.address)}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={disconnectAltanaWallet}
+                          className="text-[11px] font-semibold text-slate underline-offset-2 hover:text-navy hover:underline disabled:opacity-50"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                      <p className="mt-1.5 break-all font-mono text-[11px] font-semibold text-navy">
+                        {altanaAccount.wallet.address}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyAltanaAddress(altanaAccount.wallet.address)
+                          }
+                          className="inline-flex items-center gap-1 text-navy hover:underline"
+                        >
+                          <TapIcon
+                            name={
+                              copiedAltanaAddress === altanaAccount.wallet.address
+                                ? "check"
+                                : "copy"
+                            }
+                            className="h-3 w-3 text-slate"
+                          />
+                          <span>
+                            {copiedAltanaAddress === altanaAccount.wallet.address
+                              ? "Copied"
+                              : "Copy address to fund"}
                           </span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={disconnectAltanaWallet}
-                            className="text-[11px] font-semibold text-slate underline-offset-2 hover:text-navy hover:underline disabled:opacity-50"
-                          >
-                            Disconnect
-                          </button>
-                        </div>
+                        </button>
+                        <a
+                          href={`${CELOSCAN_ADDRESS_BASE_URL}${altanaAccount.wallet.address}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-slate hover:text-navy hover:underline"
+                        >
+                          View on Celoscan
+                        </a>
                       </div>
                       {altanaBalances && (
                         <div className="mt-1.5 flex items-center justify-between border-t border-[#b7e1cc]/70 pt-1.5 font-mono text-[11px] text-slate">
