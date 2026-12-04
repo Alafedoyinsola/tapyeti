@@ -58,7 +58,7 @@ import {
   normalizeTxHash,
   type PublicPaymentRequest,
 } from "../payments/constants.ts";
-import { TAPYETI_ALTANA_APP_CODES } from "./config.ts";
+import { TAPYETI_ALTANA_APP_CODES, TAPYETI_ALTANA_NETWORK } from "./config.ts";
 
 /** Hard session TTL bounds: 1 minute minimum, 5 minutes default & hard maximum. */
 export const ALTANA_SESSION_MIN_TTL_SEC = 60;
@@ -732,7 +732,7 @@ export function computeAltanaAppNonceLane(keyHash: Hex): bigint {
  */
 export function createTapYetiAltanaClient(): Client {
   return createClient({
-    chains: [CELO],
+    chains: [TAPYETI_ALTANA_NETWORK],
     defaultChainId: CELO_MAINNET_CHAIN_ID,
     appCode: TAPYETI_ALTANA_APP_CODES,
     agentIdentity: false,

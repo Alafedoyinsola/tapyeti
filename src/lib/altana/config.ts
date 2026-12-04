@@ -28,7 +28,17 @@ const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 export { TAPYETI_ALTANA_APP_CODES, TAPYETI_EVENT_ATTRIBUTION_TAG };
 export const TAPYETI_ALTANA_APP_CODE = TAPYETI_APP_ATTRIBUTION_CODE;
-export const TAPYETI_ALTANA_NETWORK = CELO;
+/**
+ * Celo Mainnet, set up on Celo only.
+ *
+ * The SDK's CELO config also sets every new wallet up on Ethereum
+ * (`provisionAlso: [ETHEREUM]`) so it could act there later. TapYeti only ever
+ * uses Celo, and Celo keeps its own KeyStore, so that step adds nothing for
+ * us; when the relay's Ethereum setup fails (`wallet_upgradeAccount` on chain
+ * 1), it blocked wallet creation entirely. Leaving it out only means a wallet
+ * created here cannot later be used on Ethereum.
+ */
+export const TAPYETI_ALTANA_NETWORK = { ...CELO, provisionAlso: [] } as const;
 export const TAPYETI_ERC8004_REGISTRY: Address = getAddress(
   erc8004Registry(CELO_MAINNET_CHAIN_ID)
 );

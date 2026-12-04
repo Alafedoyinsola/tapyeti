@@ -212,3 +212,20 @@ describe("[STATIC SOURCE CHECK] Checkout shows a copyable Altana address", () =>
     assert.match(src, /mode === "create" &&\s*savedAltanaWallets\.length > 0/);
   });
 });
+
+describe("Altana wallets are set up on Celo only", () => {
+  it("the TapYeti network config drops the SDK's extra Ethereum setup", async () => {
+    const { TAPYETI_ALTANA_NETWORK } = await import("../src/lib/altana/config.ts");
+    assert.equal(TAPYETI_ALTANA_NETWORK.chainId, 42220);
+    assert.deepEqual([...TAPYETI_ALTANA_NETWORK.provisionAlso], []);
+    assert.match(TAPYETI_ALTANA_NETWORK.keyStore, /^0x[0-9a-fA-F]{40}$/);
+  });
+
+  it("the client is created with that network", () => {
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), "src/lib/altana/session-guard.ts"),
+      "utf8"
+    );
+    assert.match(src, /chains: \[TAPYETI_ALTANA_NETWORK\]/);
+  });
+});
