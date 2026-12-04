@@ -27,6 +27,7 @@ import { celo } from "viem/chains";
 import { AssetPill } from "@/components/checkout/checkout-primitives";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { TapIcon } from "@/components/ui/tap-icons";
+import { LocalTime, useHydrated } from "@/components/ui/local-time";
 import {
   ALTANA_SESSION_DEFAULT_TTL_SEC,
   TAPYETI_ALTANA_SESSION_STORAGE_KEY,
@@ -225,6 +226,8 @@ export function PayCheckoutClient({
   );
   const miniPayAutoConnectStartedRef = useRef(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // The countdown depends on the browser clock; render it only after hydration.
+  const hydrated = useHydrated();
   const altanaClientRef = useRef<AltanaClient | null>(null);
   const celoPublicClientRef = useRef<ReturnType<
     typeof createCeloReadPublicClient
@@ -1622,7 +1625,9 @@ export function PayCheckoutClient({
             effectiveStatus === "paid"
               ? "Verified onchain"
               : effectiveStatus === "pending"
-                ? `Pending · ${formatCountdown(invoice.expires_at, nowMs)}`
+                ? hydrated
+                  ? `Pending · ${formatCountdown(invoice.expires_at, nowMs)}`
+                  : "Pending"
                 : effectiveStatus === "expired"
                   ? "Expired"
                   : "Cancelled"
@@ -1712,7 +1717,7 @@ export function PayCheckoutClient({
                 <div className="flex items-baseline justify-between gap-3">
                   <dt className="text-slate">Verified at</dt>
                   <dd className="font-medium text-navy">
-                    {new Date(invoice.paid_at).toLocaleString()}
+                    <LocalTime iso={invoice.paid_at} />
                   </dd>
                 </div>
               )}

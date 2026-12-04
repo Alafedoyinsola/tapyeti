@@ -11,6 +11,7 @@ import {
 import { celo } from "viem/chains";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { TapIcon } from "@/components/ui/tap-icons";
+import { LocalTime } from "@/components/ui/local-time";
 
 const CELO_CHAIN_ID = 42220;
 
@@ -366,9 +367,7 @@ export default function WalletConnection({
               {activeVerifiedAt && (
                 <span className="text-slate">
                   Verified{" "}
-                  <time dateTime={activeVerifiedAt}>
-                    {new Date(activeVerifiedAt).toLocaleString()}
-                  </time>
+                  <LocalTime iso={activeVerifiedAt} />
                 </span>
               )}
             </div>

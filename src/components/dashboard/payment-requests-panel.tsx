@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import { AssetPill } from "@/components/checkout/checkout-primitives";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { TapIcon } from "@/components/ui/tap-icons";
+import { LocalTime } from "@/components/ui/local-time";
 import { getAssetDisplaySymbol, type AssetSymbol } from "@/lib/celo/tokens";
 
 const ASSET_OPTIONS: ReadonlyArray<{
@@ -662,11 +663,11 @@ export function PaymentRequestsPanel({
 
                     <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-muted">
                       <span>
-                        Created {new Date(item.created_at).toLocaleTimeString()}
+                        Created <LocalTime iso={item.created_at} format="time" />
                       </span>
                       {effectiveStatus === "pending" && (
                         <span>
-                          Expires {new Date(item.expires_at).toLocaleTimeString()}
+                          Expires <LocalTime iso={item.expires_at} format="time" />
                         </span>
                       )}
                       {item.tx_hash && (

@@ -13,7 +13,7 @@
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%2017-3ECF8E?logo=supabase&logoColor=white)
 ![ERC-8004](https://img.shields.io/badge/ERC--8004-Agent%20%2310177-6E56CF)
-![Tests](https://img.shields.io/badge/tests-83%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-86%20passing-brightgreen)
 
 </div>
 
@@ -202,7 +202,7 @@ src/
 │   ├── security/              # rate limiting, CSP / security headers
 │   └── supabase/              # browser, server, admin clients
 supabase/migrations/           # Idempotent, least-privilege Postgres 17 migration
-tests/                         # 83 tests: settlement, Altana permissions, security, SQL contract, wallet links, cNGN
+tests/                         # 86 tests: settlement, Altana permissions, security, SQL contract, wallet links, cNGN
 ```
 
 ---
@@ -249,7 +249,7 @@ The migration is idempotent and safe to re-run. Read the pre-deployment checks i
 ## 🧪 Testing
 
 ```bash
-node --test tests/*.test.mjs   # 83 tests across 6 files
+node --test tests/*.test.mjs   # 86 tests across 7 files
 npx tsc --noEmit                # typecheck
 npm run lint                    # ESLint
 npm run build                   # production build
@@ -263,6 +263,7 @@ npm run build                   # production build
 | `security-hardening.test.mjs` | Rate limiting fail-closed, CSP and headers, API trust boundaries |
 | `wallet-deeplinks.test.mjs` | "Open in your wallet" links (MetaMask, Trust Wallet, Coinbase Wallet) and MiniPay detection |
 | `cngn-asset.test.mjs` | cNGN amounts and limits, payment payloads, settlement (wrong token, spoofed token, underpayment, revert) and the `002` migration |
+| `hydration-safety.test.mjs` | Dates and countdowns render the same on the server and in the browser (no React #418) |
 
 ---
 
