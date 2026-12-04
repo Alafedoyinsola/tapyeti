@@ -37,6 +37,19 @@
 - **Expiry:** sessions last at most 5 minutes.
 - **Revocable in one transaction:** the checkout has a revoke button that cancels the session key on chain.
 
+**Altana checkout, end to end on Celo Mainnet (4 Dec 2026)**
+
+Our own test of the full Altana flow from the live checkout, not a customer sale. Altana wallet: [`0x9362…2571`](https://celo.blockscout.com/address/0x936213bd70Fb007b26702cEE161294F7a6622571).
+
+| Step | What happened on chain | Transaction |
+|---|---|---|
+| Wallet activation | Passkey registered as the wallet's admin key in Altana's KeyStore | [`0xea5e64de…679129`](https://celo.blockscout.com/tx/0xea5e64dec88420d76e30c4701e0e3c5164a1ed949fbf2618c57591050d679129) |
+| Payment through a session key | 0.01 USD₮ to the merchant, tagged `altana,tapyeti,celo_43f4a9848a4b` | [`0x5ffaab39…d9ed6d`](https://celo.blockscout.com/tx/0x5ffaab396ec758ad3f28f06084aafd758d2536e4899a8631419986f0abd9ed6d) |
+| New session key grant | A second session, key `0x0797ed81…5e6a6fca`, authorized with its spend limit (`Authorized`, `SpendLimitSet`) | [`0x85a63cff…deef9`](https://celo.blockscout.com/tx/0x85a63cff0bb8bc3782ae8f3979691c3a7ac7003aab6ae9d8e5224ef5434deef9) |
+| Revoke | That key revoked 31 seconds later, before any payment (`Revoked`) | [`0xd5ae2fdd…0d82`](https://celo.blockscout.com/tx/0xd5ae2fdd1296fe44a3ec87d9074182b58b98bea82c38314306225c95a1a60d82) |
+
+Altana's relay was failing to create new Celo wallets on its default extra Ethereum setup step (`wallet_upgradeAccount` on chain 1). TapYeti sets wallets up on Celo only ([`src/lib/altana/config.ts`](src/lib/altana/config.ts)), which fixed wallet creation.
+
 **Mainnet payments**
 
 Payments made through the live app. Each one carries the `celo_43f4a9848a4b` tag.
