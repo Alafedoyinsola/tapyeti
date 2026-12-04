@@ -64,6 +64,7 @@ import {
   type ValidatedRelayFeeQuote,
 } from "@/lib/altana/session-guard";
 import {
+  describeAltanaWalletSetupError,
   forgetAltanaWallet,
   parseSavedAltanaWallets,
   parseUnactivatedWalletAddress,
@@ -1063,7 +1064,10 @@ export function PayCheckoutClient({
     } catch (err) {
       if (isMountedRef.current) {
         setStatusMessage("");
-        setError(formatAltanaUiError(err));
+        setError(
+          (mode === "create" && describeAltanaWalletSetupError(err)) ||
+            formatAltanaUiError(err)
+        );
       }
     } finally {
       actionInFlightRef.current = false;

@@ -5,6 +5,8 @@ import { describe, it } from "node:test";
 import {
   MAX_SAVED_ALTANA_WALLETS,
   SAVED_ALTANA_WALLETS_KEY,
+  ALTANA_WALLET_SETUP_FAILED_MESSAGE,
+  describeAltanaWalletSetupError,
   forgetAltanaWallet,
   parseSavedAltanaWallets,
   parseUnactivatedWalletAddress,
@@ -145,6 +147,43 @@ describe("Saved passkey credential (wallets not yet activated on chain)", () => 
     );
     assert.match(parseUnactivatedWalletAddress(msg), /^0x[0-9a-fA-F]{40}$/);
     assert.equal(parseUnactivatedWalletAddress("Passkey cancelled"), null);
+  });
+});
+
+describe("Altana wallet setup failure message", () => {
+  const relayError = new Error(
+    'An internal error was received. URL: https://relay.altana.network Request body: {"method":"wallet_upgradeAccount","params":[]}'
+  );
+
+  it("explains the relay's wallet_upgradeAccount failure in plain language", () => {
+    assert.equal(describeAltanaWalletSetupError(relayError), ALTANA_WALLET_SETUP_FAILED_MESSAGE);
+    assert.match(ALTANA_WALLET_SETUP_FAILED_MESSAGE, /Nothing was charged/);
+    assert.match(ALTANA_WALLET_SETUP_FAILED_MESSAGE, /Delete the "TapYeti Celo Wallet" passkey/);
+  });
+
+  it("finds the relay error when it is wrapped as the cause", () => {
+    const wrapped = new Error("Altana wallet creation failed", { cause: relayError });
+    assert.equal(describeAltanaWalletSetupError(wrapped), ALTANA_WALLET_SETUP_FAILED_MESSAGE);
+    assert.equal(
+      describeAltanaWalletSetupError({ details: "wallet_upgradeAccount failed" }),
+      ALTANA_WALLET_SETUP_FAILED_MESSAGE
+    );
+  });
+
+  it("leaves other errors alone", () => {
+    assert.equal(describeAltanaWalletSetupError(new Error("NotAllowedError: cancelled")), null);
+    assert.equal(describeAltanaWalletSetupError(undefined), null);
+    const loop = new Error("loop");
+    loop.cause = loop;
+    assert.equal(describeAltanaWalletSetupError(loop), null);
+  });
+
+  it("checkout uses it only when creating a wallet", () => {
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/checkout/pay-checkout-client.tsx"),
+      "utf8"
+    );
+    assert.match(src, /mode === "create" && describeAltanaWalletSetupError\(err\)/);
   });
 });
 

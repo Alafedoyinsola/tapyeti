@@ -212,3 +212,41 @@ export function subscribeSavedAltanaWallets(onChange: () => void): () => void {
     window.removeEventListener(SAVED_ALTANA_WALLETS_EVENT, onChange);
   };
 }
+
+function collectErrorMessages(err: unknown, depth = 0): string[] {
+  if (depth > 4 || err === null || err === undefined) return [];
+  if (typeof err === "string") return [err];
+  if (typeof err !== "object") return [];
+  const { message, details, cause } = err as {
+    message?: unknown;
+    details?: unknown;
+    cause?: unknown;
+  };
+  return [
+    ...(typeof message === "string" ? [message] : []),
+    ...(typeof details === "string" ? [details] : []),
+    ...collectErrorMessages(cause, depth + 1),
+  ];
+}
+
+export const ALTANA_WALLET_SETUP_FAILED_MESSAGE =
+  "Altana's service couldn't finish setting up your wallet. Nothing was charged and no funds moved. " +
+  "Delete the \"TapYeti Celo Wallet\" passkey that was just created on your phone (it can't be used), " +
+  "then try again later, or pay with MetaMask, Trust Wallet or MiniPay instead.";
+
+/**
+ * Creating a passkey wallet makes the passkey first, then asks Altana's relay
+ * to set the wallet up (`wallet_upgradeAccount`) on each network. When the
+ * relay fails at that step the passkey already exists but the wallet can
+ * never be used. Returns a plain-language message for that case, else null.
+ */
+export function describeAltanaWalletSetupError(err: unknown): string | null {
+  const text = collectErrorMessages(err).join("\n").toLowerCase();
+  if (
+    text.includes("wallet_upgradeaccount") ||
+    (text.includes("relay.altana.network") && text.includes("internal error"))
+  ) {
+    return ALTANA_WALLET_SETUP_FAILED_MESSAGE;
+  }
+  return null;
+}
