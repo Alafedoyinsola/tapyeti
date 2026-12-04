@@ -13,7 +13,8 @@
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%2017-3ECF8E?logo=supabase&logoColor=white)
 ![ERC-8004](https://img.shields.io/badge/ERC--8004-Agent%20%2310177-6E56CF)
-![Tests](https://img.shields.io/badge/tests-86%20passing-brightgreen)
+[![CI](https://github.com/Alafedoyinsola/tapyeti/actions/workflows/ci.yml/badge.svg)](https://github.com/Alafedoyinsola/tapyeti/actions/workflows/ci.yml)
+![Tests](https://img.shields.io/badge/tests-107%20passing-brightgreen)
 
 </div>
 
@@ -174,6 +175,9 @@ TapYeti is built for a future where **AI agents and smart wallets pay at the cou
 
 - **`@altananetwork/sdk`** on Celo Mainnet with Relay `relay.altana.network` and **ERC-8021 attribution** (`altana,tapyeti,celo_43f4a9848a4b`).
 - **Least-privilege session keys:** a USD₮ session can call **only** `transfer(address,uint256)` on the official USD₮ contract, up to the exact invoice amount. A CELO session is locked to the verified merchant and capped at the exact wei amount.
+- **Live end to end on Celo Mainnet:** wallet activation, a session-key payment, and a session grant followed by its revoke. See the [transactions](#-hackathon-submission-agents-open-for-business-celo).
+- **Wallets are set up on Celo only,** skipping the SDK's extra Ethereum setup step, which Altana's relay was failing ([`src/lib/altana/config.ts`](src/lib/altana/config.ts)).
+- **Returning customers keep their wallet:** checkout remembers each Altana wallet on the device (public details only) so customers can copy the address to fund it and reopen it with their passkey.
 - **ERC-8004 identity:** TapYeti is registered as **agent `#10177`** in the canonical registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` on Celo Mainnet ([`public/agent-registration.json`](public/agent-registration.json)).
 
 ---
@@ -192,7 +196,7 @@ TapYeti is built for a future where **AI agents and smart wallets pay at the cou
 | Layer | Tools |
 |---|---|
 | Frontend | Next.js 16 (App Router, `cacheComponents`), React 19, TypeScript, Tailwind CSS v4 |
-| Chain | Celo Mainnet (42220), USD₮ ERC-20, native CELO, `viem`, `@celo/attribution-tags` |
+| Chain | Celo Mainnet (42220), USD₮ and cNGN (ERC-20), native CELO, `viem`, `@celo/attribution-tags` |
 | Smart wallets / agents | Altana SDK, ERC-8004, ERC-8021 |
 | Backend | Supabase Auth, PostgreSQL 17, RLS, `SECURITY DEFINER` RPCs |
 | Infra | Vercel, Upstash Redis (rate limiting) |
@@ -267,6 +271,8 @@ npm run typecheck               # tsc --noEmit
 npm run lint                    # ESLint
 npm run build                   # production build
 ```
+
+GitHub Actions runs lint, typecheck, the tests and `npm audit` on every push ([`ci.yml`](.github/workflows/ci.yml)).
 
 | Suite | What it covers |
 |---|---|
