@@ -5423,7 +5423,9 @@ function isStoredBrowserWalletRecord(
     obj.merchantName.length > 0 &&
     typeof obj.recipientAddress === "string" &&
     isAddress(obj.recipientAddress) &&
-    (obj.assetSymbol === "USDT" || obj.assetSymbol === "CELO") &&
+    (obj.assetSymbol === "USDT" ||
+      obj.assetSymbol === "CELO" ||
+      obj.assetSymbol === "CNGN") &&
     (obj.tokenAddress === null ||
       (typeof obj.tokenAddress === "string" && isAddress(obj.tokenAddress))) &&
     typeof obj.amountAtomic === "string" &&

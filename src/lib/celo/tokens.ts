@@ -8,9 +8,12 @@ import { celo } from "viem/chains";
 
 export const CELO_MAINNET_CHAIN_ID = celo.id; // 42220
 
-export const SUPPORTED_ASSET_SYMBOLS = ["USDT", "CELO"] as const;
+export const SUPPORTED_ASSET_SYMBOLS = ["USDT", "CELO", "CNGN"] as const;
 
 export type AssetSymbol = (typeof SUPPORTED_ASSET_SYMBOLS)[number];
+
+/** ERC-20 assets: paid with a token `transfer`, verified from the token's Transfer log. */
+export type Erc20AssetSymbol = Exclude<AssetSymbol, "CELO">;
 
 /**
  * Verified official Tether USD (USD₮) ERC-20 token contract on Celo Mainnet (Chain ID 42220).
@@ -20,18 +23,40 @@ export const CELO_MAINNET_USDT_ADDRESS: Address = getAddress(
   "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e"
 );
 
-export type Erc20CeloAsset = {
-  readonly symbol: "USDT";
-  readonly displaySymbol: "USD₮";
-  readonly name: "Tether USD";
-  readonly kind: "erc20";
-  readonly chainId: typeof CELO_MAINNET_CHAIN_ID;
-  readonly decimals: 6;
-  readonly tokenAddress: Address;
-  readonly maxAmountDisplay: "1000000";
-  readonly maxAmountFormatted: "1,000,000";
-  readonly maxAmountAtomic: bigint;
-};
+/**
+ * Compliant Naira (cNGN) ERC-20 token contract on Celo Mainnet (Chain ID 42220).
+ * Decimals: 6 (1 cNGN = ₦1). Upgradeable proxy with issuer pause/blacklist
+ * controls; a paused or blocked transfer reverts and is rejected by settlement.
+ */
+export const CELO_MAINNET_CNGN_ADDRESS: Address = getAddress(
+  "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f"
+);
+
+export type Erc20CeloAsset =
+  | {
+      readonly symbol: "USDT";
+      readonly displaySymbol: "USD₮";
+      readonly name: "Tether USD";
+      readonly kind: "erc20";
+      readonly chainId: typeof CELO_MAINNET_CHAIN_ID;
+      readonly decimals: 6;
+      readonly tokenAddress: Address;
+      readonly maxAmountDisplay: "1000000";
+      readonly maxAmountFormatted: "1,000,000";
+      readonly maxAmountAtomic: bigint;
+    }
+  | {
+      readonly symbol: "CNGN";
+      readonly displaySymbol: "cNGN";
+      readonly name: "Compliant Naira";
+      readonly kind: "erc20";
+      readonly chainId: typeof CELO_MAINNET_CHAIN_ID;
+      readonly decimals: 6;
+      readonly tokenAddress: Address;
+      readonly maxAmountDisplay: "10000000";
+      readonly maxAmountFormatted: "10,000,000";
+      readonly maxAmountAtomic: bigint;
+    };
 
 export type NativeCeloAsset = {
   readonly symbol: "CELO";
@@ -53,8 +78,9 @@ export type NativeCeloAsset = {
 export type SupportedCeloAsset = Erc20CeloAsset | NativeCeloAsset;
 
 export const CELO_MAINNET_ASSETS: {
-  readonly USDT: Erc20CeloAsset;
+  readonly USDT: Extract<Erc20CeloAsset, { symbol: "USDT" }>;
   readonly CELO: NativeCeloAsset;
+  readonly CNGN: Extract<Erc20CeloAsset, { symbol: "CNGN" }>;
 } = {
   USDT: {
     symbol: "USDT",
@@ -80,11 +106,27 @@ export const CELO_MAINNET_ASSETS: {
     maxAmountFormatted: "1,000,000",
     maxAmountAtomic: parseUnits("1000000", 18), // 1,000,000,000,000,000,000,000,000
   },
+  CNGN: {
+    symbol: "CNGN",
+    displaySymbol: "cNGN",
+    name: "Compliant Naira",
+    kind: "erc20",
+    chainId: CELO_MAINNET_CHAIN_ID,
+    decimals: 6,
+    tokenAddress: CELO_MAINNET_CNGN_ADDRESS,
+    maxAmountDisplay: "10000000",
+    maxAmountFormatted: "10,000,000",
+    maxAmountAtomic: parseUnits("10000000", 6), // 10,000,000,000,000
+  },
 } as const;
+
+/** Human-facing symbol for an asset (USD₮, CELO, cNGN). */
+export function getAssetDisplaySymbol(symbol: AssetSymbol): string {
+  return CELO_MAINNET_ASSETS[symbol].displaySymbol;
+}
 
 const STRICT_DECIMAL_PATTERN = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const STRICT_ATOMIC_INTEGER_PATTERN = /^[1-9]\d{0,77}$/;
-const MAX_INTEGER_DIGITS = 7; // Up to "1000000"
 const ZERO_ATOMIC = BigInt(0);
 
 export type ValidatedPaymentAmount = {
@@ -145,7 +187,7 @@ export function validateAndParsePaymentAmount(
   if (!isSupportedAssetSymbol(symbol)) {
     return {
       ok: false,
-      error: "Unsupported payment asset. Choose USD₮ or CELO.",
+      error: "Unsupported payment asset. Choose USD₮, CELO or cNGN.",
     };
   }
 
@@ -190,7 +232,8 @@ export function validateAndParsePaymentAmount(
     };
   }
 
-  if (integerPart.length > MAX_INTEGER_DIGITS) {
+  // Up to the asset's max digits: 7 for USD₮/CELO ("1000000"), 8 for cNGN ("10000000").
+  if (integerPart.length > asset.maxAmountDisplay.length) {
     return {
       ok: false,
       error: `Payment amount cannot exceed ${asset.maxAmountFormatted} ${asset.displaySymbol}.`,

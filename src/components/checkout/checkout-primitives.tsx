@@ -1,6 +1,19 @@
 import { ContactlessField, TapYetiMark } from "@/components/brand/tapyeti-brand";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { TapIcon } from "@/components/ui/tap-icons";
+import { getAssetDisplaySymbol, type AssetSymbol } from "@/lib/celo/tokens";
+
+const ASSET_PILL_DETAIL: Record<AssetSymbol, string> = {
+  USDT: "ERC-20 · 6 dec",
+  CELO: "Native · 18 dec",
+  CNGN: "Naira · 6 dec",
+};
+
+const ASSET_PILL_DOT: Record<AssetSymbol, string> = {
+  USDT: "bg-[#11845a]",
+  CELO: "bg-citron ring-1 ring-navy/30",
+  CNGN: "bg-[#008751]",
+};
 
 /**
  * Reusable asset badge establishing the visual treatment for supported Celo assets
@@ -10,11 +23,11 @@ export function AssetPill({
   symbol,
   surface = "light",
 }: {
-  symbol: "USDT" | "CELO";
+  symbol: AssetSymbol;
   surface?: "light" | "dark";
 }) {
-  const display = symbol === "USDT" ? "USD₮" : "CELO";
-  const detail = symbol === "USDT" ? "ERC-20 · 6 dec" : "Native · 18 dec";
+  const display = getAssetDisplaySymbol(symbol);
+  const detail = ASSET_PILL_DETAIL[symbol];
 
   return (
     <span
@@ -25,9 +38,7 @@ export function AssetPill({
       }`}
     >
       <span
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-          symbol === "USDT" ? "bg-[#11845a]" : "bg-citron ring-1 ring-navy/30"
-        }`}
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${ASSET_PILL_DOT[symbol]}`}
         aria-hidden="true"
       />
       <span className="font-semibold">{display}</span>

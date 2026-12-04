@@ -7,7 +7,17 @@ import QRCode from "qrcode";
 import { AssetPill } from "@/components/checkout/checkout-primitives";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { TapIcon } from "@/components/ui/tap-icons";
-import type { AssetSymbol } from "@/lib/celo/tokens";
+import { getAssetDisplaySymbol, type AssetSymbol } from "@/lib/celo/tokens";
+
+const ASSET_OPTIONS: ReadonlyArray<{
+  readonly symbol: AssetSymbol;
+  readonly detail: string;
+  readonly placeholder: string;
+}> = [
+  { symbol: "USDT", detail: "6 dec", placeholder: "e.g. 12.50" },
+  { symbol: "CELO", detail: "18 dec", placeholder: "e.g. 5.25" },
+  { symbol: "CNGN", detail: "naira", placeholder: "e.g. 5000" },
+];
 import {
   CELOSCAN_TX_BASE_URL,
   DEFAULT_INVOICE_EXPIRY_MINUTES,
@@ -177,8 +187,8 @@ export function PaymentRequestsPanel({
       setQrInvoice(created);
       setSuccess(
         created.is_active_counter
-          ? `Created ${created.amount_display} ${created.asset_symbol === "USDT" ? "USD₮" : "CELO"} request and pinned it to your NFC counter.`
-          : `Created ${created.amount_display} ${created.asset_symbol === "USDT" ? "USD₮" : "CELO"} payment request.`
+          ? `Created ${created.amount_display} ${getAssetDisplaySymbol(created.asset_symbol)} request and pinned it to your NFC counter.`
+          : `Created ${created.amount_display} ${getAssetDisplaySymbol(created.asset_symbol)} payment request.`
       );
       router.refresh();
     } catch (err) {
@@ -272,13 +282,14 @@ export function PaymentRequestsPanel({
             Payment requests &amp; activity
           </h2>
           <p className="text-xs text-slate">
-            Create USD₮ or CELO counter invoices with independent Celo Mainnet verification
+            Create USD₮, CELO or cNGN counter invoices with independent Celo Mainnet verification
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <AssetPill symbol="USDT" />
           <AssetPill symbol="CELO" />
+          <AssetPill symbol="CNGN" />
           {!migrationPending && (
             <button
               type="button"
@@ -345,8 +356,8 @@ export function PaymentRequestsPanel({
                 <span className="mb-2 block text-xs font-semibold tracking-wide text-navy uppercase">
                   Asset
                 </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["USDT", "CELO"] as const).map((sym) => {
+                <div className="grid grid-cols-3 gap-2">
+                  {ASSET_OPTIONS.map(({ symbol: sym, detail }) => {
                     const selected = assetSymbol === sym;
                     return (
                       <button
@@ -359,13 +370,13 @@ export function PaymentRequestsPanel({
                             : "border-line-strong bg-surface text-navy hover:border-navy/50"
                         }`}
                       >
-                        <span>{sym === "USDT" ? "USD₮" : "CELO"}</span>
+                        <span>{getAssetDisplaySymbol(sym)}</span>
                         <span
                           className={`font-mono text-[10px] font-medium ${
                             selected ? "text-citron" : "text-slate"
                           }`}
                         >
-                          {sym === "USDT" ? "6 dec" : "18 dec"}
+                          {detail}
                         </span>
                       </button>
                     );
@@ -379,7 +390,7 @@ export function PaymentRequestsPanel({
                   htmlFor="invoice-amount"
                   className="mb-2 block text-xs font-semibold tracking-wide text-navy uppercase"
                 >
-                  Amount ({assetSymbol === "USDT" ? "USD₮" : "CELO"})
+                  Amount ({getAssetDisplaySymbol(assetSymbol)})
                 </label>
                 <input
                   id="invoice-amount"
@@ -388,7 +399,9 @@ export function PaymentRequestsPanel({
                   required
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  placeholder={assetSymbol === "USDT" ? "e.g. 12.50" : "e.g. 5.25"}
+                  placeholder={
+                    ASSET_OPTIONS.find((o) => o.symbol === assetSymbol)?.placeholder
+                  }
                   className="h-11 w-full rounded-xl border border-line-strong bg-surface px-3.5 font-mono text-sm font-semibold text-navy placeholder:font-sans placeholder:font-normal placeholder:text-slate-muted/75 focus:border-navy focus-visible:ring-2 focus-visible:ring-navy/20"
                 />
               </div>
@@ -529,7 +542,7 @@ export function PaymentRequestsPanel({
                 <p className="tabular-figure mt-2 text-2xl font-bold text-navy">
                   {qrInvoice.amount_display}{" "}
                   <span className="text-base font-semibold text-slate">
-                    {qrInvoice.asset_symbol === "USDT" ? "USD₮" : "CELO"}
+                    {getAssetDisplaySymbol(qrInvoice.asset_symbol)}
                   </span>
                 </p>
 
@@ -602,8 +615,8 @@ export function PaymentRequestsPanel({
             </h3>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-6 text-slate">
               {isMerchantReady && !migrationPending
-                ? "Create your first USD₮ or CELO payment request above. Pinning it makes it live immediately on your NFC counter plaque."
-                : "Once setup and database migration are active, every USD₮ and CELO invoice and verified onchain receipt will appear here."}
+                ? "Create your first USD₮, CELO or cNGN payment request above. Pinning it makes it live immediately on your NFC counter plaque."
+                : "Once setup and database migration are active, every USD₮, CELO and cNGN invoice and verified onchain receipt will appear here."}
             </p>
           </div>
         ) : (
@@ -615,8 +628,7 @@ export function PaymentRequestsPanel({
               );
               const isPendingLive = effectiveStatus === "pending";
               const isBusy = busyId === item.public_id;
-              const assetDisplay =
-                item.asset_symbol === "USDT" ? "USD₮" : "CELO";
+              const assetDisplay = getAssetDisplaySymbol(item.asset_symbol);
 
               return (
                 <li

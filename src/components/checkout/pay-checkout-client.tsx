@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   NATIVE_TOKEN,
   type BalancesResult,
@@ -61,11 +68,16 @@ import {
 import {
   CELO_MAINNET_CHAIN_ID,
   CELO_MAINNET_USDT_ADDRESS,
+  getAssetDisplaySymbol,
 } from "@/lib/celo/tokens";
 import {
   ERC20_PAYMENT_ABI,
   buildCheckoutPaymentPayload,
 } from "@/lib/celo/verify-payment";
+import {
+  buildWalletDeepLinks,
+  isMiniPayProvider,
+} from "@/lib/payments/wallet-deeplinks";
 import {
   CELOSCAN_TX_BASE_URL,
   formatShortAddress,
@@ -105,6 +117,37 @@ type BrowserWalletBackendVerifyContext = {
   readonly walletAddress: Address;
   readonly attemptId: string;
 };
+
+type WalletEnv = {
+  readonly hasInjectedWallet: boolean;
+  readonly isMiniPay: boolean;
+  readonly pageUrl: string;
+};
+
+// The injected wallet and page URL are fixed for a page load, so the store
+// never notifies; the snapshot is cached so React sees a stable value.
+let cachedWalletEnv: WalletEnv | null = null;
+
+function subscribeToWalletEnv(): () => void {
+  return () => {};
+}
+
+function getWalletEnvSnapshot(): WalletEnv {
+  const pageUrl = window.location.href;
+  if (!cachedWalletEnv || cachedWalletEnv.pageUrl !== pageUrl) {
+    const provider = (window as Window & { ethereum?: unknown }).ethereum;
+    cachedWalletEnv = {
+      hasInjectedWallet: Boolean(provider),
+      isMiniPay: isMiniPayProvider(provider),
+      pageUrl,
+    };
+  }
+  return cachedWalletEnv;
+}
+
+function getServerWalletEnvSnapshot(): WalletEnv | null {
+  return null;
+}
 
 function formatCountdown(expiresAt: string, nowMs: number): string {
   const remainingSec = Math.max(
@@ -173,6 +216,14 @@ export function PayCheckoutClient({
   const [manualTxHash, setManualTxHash] = useState("");
   const [showManualVerify, setShowManualVerify] = useState(false);
   const [copiedRecipient, setCopiedRecipient] = useState(false);
+  const [copiedPaymentLink, setCopiedPaymentLink] = useState(false);
+  // null during server render and hydration; the browser's values after that.
+  const walletEnv = useSyncExternalStore(
+    subscribeToWalletEnv,
+    getWalletEnvSnapshot,
+    getServerWalletEnvSnapshot
+  );
+  const miniPayAutoConnectStartedRef = useRef(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const altanaClientRef = useRef<AltanaClient | null>(null);
   const celoPublicClientRef = useRef<ReturnType<
@@ -187,6 +238,11 @@ export function PayCheckoutClient({
       isMountedRef.current = false;
     };
   }, []);
+
+  const walletDeepLinks = useMemo(
+    () => (walletEnv ? buildWalletDeepLinks(walletEnv.pageUrl) : []),
+    [walletEnv]
+  );
 
   const getAltanaClient = useCallback((): AltanaClient => {
     if (!altanaClientRef.current) {
@@ -569,6 +625,34 @@ export function PayCheckoutClient({
       }
     } finally {
       setStage("idle");
+    }
+  }
+
+  // MiniPay is a plain injected wallet with no passkey/Altana support, and it
+  // expects apps to connect automatically on page load. Connecting only reads
+  // the account and chain; the payment still needs an explicit tap.
+  function startMiniPayCheckout() {
+    setWalletMode("browser_wallet");
+    void connectWallet();
+  }
+
+  useEffect(() => {
+    if (!walletEnv?.isMiniPay || miniPayAutoConnectStartedRef.current) return;
+    miniPayAutoConnectStartedRef.current = true;
+    startMiniPayCheckout();
+    // Runs once per page load (guarded by the ref); startMiniPayCheckout is
+    // recreated every render and must not retrigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walletEnv]);
+
+  async function copyPaymentLink() {
+    if (!walletEnv) return;
+    try {
+      await navigator.clipboard.writeText(walletEnv.pageUrl);
+      setCopiedPaymentLink(true);
+      window.setTimeout(() => setCopiedPaymentLink(false), 2000);
+    } catch {
+      setCopiedPaymentLink(false);
     }
   }
 
@@ -1512,7 +1596,7 @@ export function PayCheckoutClient({
     }
   }
 
-  const assetDisplay = invoice.asset_symbol === "USDT" ? "USD₮" : "CELO";
+  const assetDisplay = getAssetDisplaySymbol(invoice.asset_symbol);
   const initial = invoice.merchant_name.trim().charAt(0).toUpperCase() || "T";
   const busy = stage !== "idle";
   const usdtBalanceEntry = altanaBalances?.tokens?.[0];
@@ -1765,10 +1849,9 @@ export function PayCheckoutClient({
                   Altana Passkey Session is currently enabled for USD₮ invoices only
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed">
-                  To guarantee independent Celo Mainnet backend settlement
-                  verification, native CELO invoices must be paid directly via
-                  Browser Wallet (MetaMask, Valora/MiniPay, or an injected Celo
-                  wallet).
+                  {invoice.asset_symbol === "CNGN"
+                    ? "cNGN invoices are paid directly via Browser Wallet (MetaMask, Trust Wallet, or another injected Celo wallet) and verified independently on Celo Mainnet."
+                    : "To guarantee independent Celo Mainnet backend settlement verification, native CELO invoices must be paid directly via Browser Wallet (MetaMask, Valora/MiniPay, or an injected Celo wallet)."}
                 </p>
                 <button
                   type="button"
@@ -1779,7 +1862,11 @@ export function PayCheckoutClient({
                   className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-navy px-4 text-xs font-semibold text-ivory hover:bg-navy-elevated"
                 >
                   <TapIcon name="wallet" className="h-3.5 w-3.5 text-citron" />
-                  <span>Pay native CELO with Browser Wallet</span>
+                  <span>
+                    {invoice.asset_symbol === "CNGN"
+                      ? "Pay cNGN with Browser Wallet"
+                      : "Pay native CELO with Browser Wallet"}
+                  </span>
                 </button>
               </div>
             )}
@@ -2054,7 +2141,7 @@ export function PayCheckoutClient({
                                 </p>
                                 <p className="truncate text-[10px] text-slate">
                                   {item.metadata
-                                    ? `${item.metadata.merchantName} · ${item.metadata.amountDisplay} ${item.metadata.assetSymbol === "USDT" ? "USD₮" : "CELO"}`
+                                    ? `${item.metadata.merchantName} · ${item.metadata.amountDisplay} ${getAssetDisplaySymbol(item.metadata.assetSymbol)}`
                                     : "Active on-chain key"}{" "}
                                   · expires{" "}
                                   {item.expiry > 0
@@ -2706,6 +2793,68 @@ export function PayCheckoutClient({
                     >
                       <span>Return to Altana Passkey Session</span>
                     </button>
+                  </div>
+                )}
+
+                {walletEnv?.isMiniPay && invoice.asset_symbol !== "USDT" && (
+                  <div
+                    role="note"
+                    className="rounded-xl border border-[#efd596] bg-[#fef7e6] p-3.5 text-xs text-[#7c4a08]"
+                  >
+                    <p className="font-semibold">
+                      MiniPay can&apos;t pay {assetDisplay} invoices
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed">
+                      MiniPay holds USD₮, USDC and USDm only. Ask the merchant for
+                      a USD₮ invoice to pay with MiniPay.
+                    </p>
+                  </div>
+                )}
+
+                {invoice.asset_symbol === "CNGN" && !walletEnv?.isMiniPay && (
+                  <p className="rounded-xl border border-line bg-ivory/75 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate">
+                    You need cNGN on Celo Mainnet for the amount, plus a little
+                    CELO in the same wallet for the network fee.
+                  </p>
+                )}
+
+                {walletEnv && !walletEnv.hasInjectedWallet && !connectedAddress && (
+                  <div className="rounded-xl border border-line bg-ivory/75 p-3.5 text-xs text-navy">
+                    <p className="font-semibold">No wallet in this browser</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate">
+                      Open this payment in your wallet app to pay. You will see
+                      the same merchant, amount and recipient there.
+                    </p>
+                    {walletDeepLinks.length > 0 && (
+                      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {walletDeepLinks.map((link) => (
+                          <a
+                            key={link.id}
+                            href={link.href}
+                            rel="noreferrer"
+                            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-navy px-3 text-[11px] font-semibold text-ivory hover:bg-navy-elevated"
+                          >
+                            <TapIcon name="wallet" className="h-3.5 w-3.5 text-citron" />
+                            <span>Open in {link.label}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={copyPaymentLink}
+                      className="mt-2 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-[11px] font-semibold text-navy hover:bg-ivory"
+                    >
+                      <span>
+                        {copiedPaymentLink
+                          ? "Payment link copied"
+                          : "Copy payment link (MiniPay or another wallet)"}
+                      </span>
+                    </button>
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-slate">
+                      Using MiniPay or another wallet? Paste the link into your
+                      wallet&apos;s built-in browser.
+                    </p>
                   </div>
                 )}
 

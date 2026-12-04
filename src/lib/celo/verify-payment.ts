@@ -8,10 +8,11 @@ import {
 } from "viem";
 import { createCeloPublicClient } from "./rpc.ts";
 import {
+  CELO_MAINNET_ASSETS,
   CELO_MAINNET_CHAIN_ID,
-  CELO_MAINNET_USDT_ADDRESS,
   validateStoredAtomicAmount,
   type AssetSymbol,
+  type Erc20AssetSymbol,
 } from "./tokens.ts";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -30,7 +31,7 @@ export type CheckoutTransactionPayload =
       readonly recipient: Address;
       readonly amountAtomic: bigint;
       readonly amountDisplay: string;
-      readonly assetSymbol: "USDT";
+      readonly assetSymbol: Erc20AssetSymbol;
     }
   | {
       readonly kind: "native";
@@ -74,14 +75,16 @@ export function buildCheckoutPaymentPayload(invoice: {
     return { ok: false, error: parsedAmount.error };
   }
 
-  if (invoice.asset_symbol === "USDT") {
+  const asset = parsedAmount.value.asset;
+
+  if (asset.kind === "erc20") {
     if (
       !invoice.token_address ||
-      invoice.token_address.toLowerCase() !== CELO_MAINNET_USDT_ADDRESS.toLowerCase()
+      invoice.token_address.toLowerCase() !== asset.tokenAddress.toLowerCase()
     ) {
       return {
         ok: false,
-        error: "Invoice USD₮ token contract does not match official Celo Mainnet USD₮.",
+        error: `Invoice ${asset.displaySymbol} token contract does not match the official Celo Mainnet ${asset.displaySymbol} contract.`,
       };
     }
 
@@ -90,11 +93,11 @@ export function buildCheckoutPaymentPayload(invoice: {
       payload: {
         kind: "erc20",
         chainId: CELO_MAINNET_CHAIN_ID,
-        tokenAddress: CELO_MAINNET_USDT_ADDRESS,
+        tokenAddress: asset.tokenAddress,
         recipient,
         amountAtomic: parsedAmount.value.amountAtomic,
         amountDisplay: parsedAmount.value.amountDisplay,
-        assetSymbol: "USDT",
+        assetSymbol: asset.symbol,
       },
     };
   }
@@ -401,23 +404,35 @@ export function verifyOnchainPaymentEvidence(params: {
     verifiedPayer = getAddress(tx.from);
     verifiedTokenAddress = null;
   } else {
-    // ERC-20 USD₮ verification via official Celo Mainnet USD₮ Transfer event logs
+    // ERC-20 (USD₮ or cNGN) verification via the invoice asset's official
+    // Celo Mainnet token contract Transfer event logs only.
+    const asset = CELO_MAINNET_ASSETS[invoice.asset_symbol];
+    if (asset.kind !== "erc20") {
+      return {
+        ok: false,
+        httpStatus: 400,
+        code: "INVALID_INVOICE",
+        error: "Invoice asset is not a supported ERC-20 token.",
+      };
+    }
+    const officialTokenAddress = asset.tokenAddress;
+
     if (
       !invoice.token_address ||
-      invoice.token_address.toLowerCase() !== CELO_MAINNET_USDT_ADDRESS.toLowerCase()
+      invoice.token_address.toLowerCase() !== officialTokenAddress.toLowerCase()
     ) {
       return {
         ok: false,
         httpStatus: 400,
         code: "TOKEN_MISMATCH",
-        error: "Invoice USD₮ token contract does not match official Celo Mainnet USD₮.",
+        error: `Invoice ${asset.displaySymbol} token contract does not match the official Celo Mainnet ${asset.displaySymbol} contract.`,
       };
     }
 
     const matchingTransfers: Array<{ from: Address; value: bigint }> = [];
 
     for (const log of receipt.logs) {
-      if (log.address.toLowerCase() !== CELO_MAINNET_USDT_ADDRESS.toLowerCase()) {
+      if (log.address.toLowerCase() !== officialTokenAddress.toLowerCase()) {
         continue;
       }
 
@@ -459,8 +474,7 @@ export function verifyOnchainPaymentEvidence(params: {
         ok: false,
         httpStatus: 400,
         code: "RECIPIENT_MISMATCH",
-        error:
-          "No verified Celo Mainnet USD₮ Transfer event to the merchant's address was found in this transaction.",
+        error: `No verified Celo Mainnet ${asset.displaySymbol} Transfer event to the merchant's address was found in this transaction.`,
       };
     }
 
@@ -473,13 +487,12 @@ export function verifyOnchainPaymentEvidence(params: {
         ok: false,
         httpStatus: 400,
         code: "AMOUNT_MISMATCH",
-        error:
-          "The verified USD₮ transfer amount to the merchant does not match the exact invoice amount.",
+        error: `The verified ${asset.displaySymbol} transfer amount to the merchant does not match the exact invoice amount.`,
       };
     }
 
     verifiedPayer = exactTransfer.from;
-    verifiedTokenAddress = CELO_MAINNET_USDT_ADDRESS;
+    verifiedTokenAddress = officialTokenAddress;
   }
 
   return {
