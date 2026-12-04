@@ -13,9 +13,39 @@
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%2017-3ECF8E?logo=supabase&logoColor=white)
 ![ERC-8004](https://img.shields.io/badge/ERC--8004-Agent%20%2310177-6E56CF)
-![Tests](https://img.shields.io/badge/tests-55%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-83%20passing-brightgreen)
 
 </div>
+
+---
+
+## 🏁 Hackathon submission: Agents Open for Business (Celo)
+
+| | |
+|---|---|
+| **Track** | Altana Smart Agentic Wallets |
+| **Live app** | [tapyeti.vercel.app](https://tapyeti.vercel.app) |
+| **ERC-8004 agent** | [**#10177**](https://celo.blockscout.com/tx/0xef71d463e88002ee9e25eb61d4796d72754f920f61ec0b516a47e2e5a4d8cf1b) in registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` (Celo Mainnet), metadata at [`/agent-registration.json`](https://tapyeti.vercel.app/agent-registration.json) |
+| **Agent wallet** | [`0x548c2aB49A592c288F69F9B618A723DA47e56F89`](https://celo.blockscout.com/address/0x548c2aB49A592c288F69F9B618A723DA47e56F89) |
+| **Attribution tag (ERC-8021)** | `celo_43f4a9848a4b`. Every browser-wallet payment carries it ([`src/lib/celo/attribution.ts`](src/lib/celo/attribution.ts)), and Altana payments emit `altana,tapyeti,celo_43f4a9848a4b` |
+
+**How TapYeti meets the Altana track requirements**
+
+- **Non-custodial smart wallet:** the customer pays from their own Altana smart agentic wallet. TapYeti never holds keys or funds.
+- **Session key with a spend cap:** each checkout grants a session capped at the exact invoice amount, plus a hard relay-fee ceiling ([`src/lib/altana/session-guard.ts`](src/lib/altana/session-guard.ts)).
+- **Contract allowlist:** a USD₮ session can call only `transfer(address,uint256)` on the official USD₮ contract. A CELO session can send only to the merchant's verified wallet.
+- **Expiry:** sessions last at most 5 minutes.
+- **Revocable in one transaction:** the checkout has a revoke button that cancels the session key on chain.
+
+**Mainnet payments**
+
+Payments made through the live app. Each one carries the `celo_43f4a9848a4b` tag.
+
+| Date | Merchant | Paid with | Asset | Amount | Transaction |
+|---|---|---|---|---|---|
+| 3 Dec 2026 | TapYeti demo counter (`0x548c…6F89`) | Browser wallet | CELO | 0.5 | [`0x247c43a0…cfb77`](https://celo.blockscout.com/tx/0x247c43a0aea397d21df48e33fdf5a0d00258e09a04f691fd7d0c476e1a4cfb77) |
+| 3 Dec 2026 | Shawarma seller (`0xA80b…214C`), setup test | Browser wallet | CELO | 14.5 | [`0xfc87c81d…411cf`](https://celo.blockscout.com/tx/0xfc87c81dfa38d5fadee8d1b9befff5a1d0b27bcd957ff81a66e8e8d3796411cf) |
+| 4 Dec 2026 | Shawarma seller (`0xA80b…214C`), first customer: double sausage shawarma | Browser wallet | CELO | 54 | [`0x1fb02fda…b1272`](https://celo.blockscout.com/tx/0x1fb02fdaf9df760ec889e1b0081343dd60ce38ba137d37030b195720ea2b1272) |
 
 ---
 
@@ -33,7 +63,7 @@ Stablecoins on Celo already move money in seconds for under a cent. What's been 
 
 TapYeti gives every merchant one **reusable NFC sticker / QR plaque** for their counter.
 
-1. The merchant types an amount → TapYeti creates an exact **USD₮ or CELO invoice** and **pins it to the counter**.
+1. The merchant types an amount → TapYeti creates an exact **USD₮, CELO or cNGN (naira) invoice** and **pins it to the counter**.
 2. The customer **taps the sticker** (or scans the QR) with their phone → the checkout opens in the browser, showing the verified business name, the amount and where the money goes.
 3. The customer approves **one exact transaction** from their own wallet.
 4. TapYeti's backend **checks the payment on Celo Mainnet itself** before marking it paid. It never trusts what the browser says.
@@ -88,7 +118,7 @@ sequenceDiagram
 1. **Sign up** (Supabase Auth) and save a business profile.
 2. **Verify the receiving wallet** by signing a single-use, time-bound, origin-bound challenge (`/api/wallet/challenge` → `/api/wallet/verify`).
 3. **Get a permanent counter link** `/c/ctr_<128-bit random>`. Write it to any NFC sticker or print the QR.
-4. **Create invoices** in USD₮ or CELO, with an optional memo and an expiry of 5, 15, 30 or 60 minutes.
+4. **Create invoices** in USD₮, CELO or cNGN (naira), with an optional memo and an expiry of 5, 15, 30 or 60 minutes.
 5. **Pin one invoice to the counter**, watch it flip to *Paid*, then pin the next.
 
 ### The customer journey
@@ -129,7 +159,7 @@ Only then does the **`SECURITY DEFINER`** Postgres function `record_verified_pay
 
 TapYeti is built for a future where **AI agents and smart wallets pay at the counter too**.
 
-- **`@altananetwork/sdk`** on Celo Mainnet with Relay `relay.altana.network` and **ERC-8021 attribution** (`altana,tapyeti`).
+- **`@altananetwork/sdk`** on Celo Mainnet with Relay `relay.altana.network` and **ERC-8021 attribution** (`altana,tapyeti,celo_43f4a9848a4b`).
 - **Least-privilege session keys:** a USD₮ session can call **only** `transfer(address,uint256)` on the official USD₮ contract, up to the exact invoice amount. A CELO session is locked to the verified merchant and capped at the exact wei amount.
 - **ERC-8004 identity:** TapYeti is registered as **agent `#10177`** in the canonical registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` on Celo Mainnet ([`public/agent-registration.json`](public/agent-registration.json)).
 
@@ -140,6 +170,7 @@ TapYeti is built for a future where **AI agents and smart wallets pay at the cou
 - **Mobile-first, stablecoin-native.** Built for the phones and markets TapYeti targets.
 - **Fees well under a cent and fast finality,** so a 500-naira coffee is worth settling onchain.
 - **Official USD₮ on Celo** (`0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`, 6 decimals) gives merchants a dollar-stable unit of account.
+- **cNGN on Celo** (`0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f`, 6 decimals, 1 cNGN = ₦1) lets Nigerian merchants price and get paid in naira, with the same onchain verification.
 
 ---
 
@@ -171,7 +202,7 @@ src/
 │   ├── security/              # rate limiting, CSP / security headers
 │   └── supabase/              # browser, server, admin clients
 supabase/migrations/           # Idempotent, least-privilege Postgres 17 migration
-tests/                         # 55 tests: settlement, Altana permissions, security, SQL contract
+tests/                         # 83 tests: settlement, Altana permissions, security, SQL contract, wallet links, cNGN
 ```
 
 ---
@@ -189,7 +220,7 @@ npm run dev                  # → http://localhost:3000
 ```
 
 ### Database
-Run [`supabase/migrations/001_payment_requests.sql`](supabase/migrations/001_payment_requests.sql) once in the Supabase SQL editor (as `postgres`), then refresh the PostgREST cache:
+Run [`supabase/migrations/001_payment_requests.sql`](supabase/migrations/001_payment_requests.sql) and then [`supabase/migrations/002_cngn_asset.sql`](supabase/migrations/002_cngn_asset.sql) once each in the Supabase SQL editor (as `postgres`), then refresh the PostgREST cache:
 
 ```sql
 NOTIFY pgrst, 'reload schema';
@@ -218,7 +249,7 @@ The migration is idempotent and safe to re-run. Read the pre-deployment checks i
 ## 🧪 Testing
 
 ```bash
-node --test tests/*.test.mjs   # 55 tests across 4 suites
+node --test tests/*.test.mjs   # 83 tests across 6 files
 npx tsc --noEmit                # typecheck
 npm run lint                    # ESLint
 npm run build                   # production build
@@ -230,12 +261,16 @@ npm run build                   # production build
 | `celo-settlement-and-altana.test.mjs` | Onchain verification: wrong chain, revert, underpay, replay, expiry |
 | `altana-session-permissions.test.mjs` | Selector-locked, spend-capped session permissions and ERC-8004 scope |
 | `security-hardening.test.mjs` | Rate limiting fail-closed, CSP and headers, API trust boundaries |
+| `wallet-deeplinks.test.mjs` | "Open in your wallet" links (MetaMask, Trust Wallet, Coinbase Wallet) and MiniPay detection |
+| `cngn-asset.test.mjs` | cNGN amounts and limits, payment payloads, settlement (wrong token, spoofed token, underpayment, revert) and the `002` migration |
 
 ---
 
 ## 🗺️ Roadmap
 
-- [ ] More Celo stablecoins (USDC, cUSD) and local-currency display (₦, KSh, ₱)
+- [x] Naira payments with cNGN
+- [ ] More Celo stablecoins (USDC, USDm) and local-currency display (KSh, ₱)
+- [ ] USD₮ ↔ cNGN conversion with Textile FX, so customers pay in dollars and merchants receive naira
 - [ ] Merchant sales history, CSV export and daily summaries
 - [ ] Push / sound alert at the counter the moment an invoice is paid
 - [ ] Multi-staff counters and multiple plaques per business
