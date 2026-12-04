@@ -1,23 +1,80 @@
-import { getAddress, isAddress, type Address } from "viem";
+import { getAddress, isAddress, type Address, type Hex } from "viem";
 
 /**
  * Remembers which Altana passkey wallets a customer has used on this device,
  * so they can find, fund and reopen the same wallet instead of creating a new
  * empty one each time.
  *
- * Only the public wallet address is stored. Keys never leave the passkey; the
- * wallet is reopened with `recoverFromPasskey`, which reads the address from
- * the passkey itself.
+ * Stored per wallet: the public address and, when available, the passkey's
+ * PUBLIC credential (credential ID + P-256 public key + rpId). Nothing here
+ * can sign: every signature still needs the device passkey (biometric/PIN).
+ *
+ * Why the credential is kept: an Altana wallet registers its passkey on chain
+ * only with its first transaction. Until then `recoverFromPasskey` cannot
+ * rebuild the signer from chain state, so without this record a funded but
+ * not-yet-activated wallet could not be reopened after the page closes.
  */
 
 export const SAVED_ALTANA_WALLETS_KEY = "tapyeti:altana:saved-wallets:v1";
 export const SAVED_ALTANA_WALLETS_EVENT = "tapyeti:altana-saved-wallets";
 export const MAX_SAVED_ALTANA_WALLETS = 5;
 
+export type SavedPasskeyCredential = {
+  readonly kind: "webauthn";
+  /** base64url WebAuthn credential ID. */
+  readonly id: string;
+  /** Flat P-256 public key (x || y), 64 bytes. */
+  readonly publicKey: Hex;
+  readonly rpId?: string;
+};
+
 export type SavedAltanaWallet = {
   readonly address: Address;
   readonly lastUsedAt: string;
+  readonly credential?: SavedPasskeyCredential;
 };
+
+/**
+ * Accepts only a public WebAuthn credential. Anything else (including the
+ * SDK's "headless" test credential, which carries a private key) is refused.
+ */
+export function toSavedPasskeyCredential(
+  value: unknown
+): SavedPasskeyCredential | null {
+  if (!value || typeof value !== "object") return null;
+  const { kind, id, publicKey, rpId } = value as Record<string, unknown>;
+  if (kind !== "webauthn") return null;
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{16,1024}$/.test(id)) {
+    return null;
+  }
+  if (typeof publicKey !== "string" || !/^0x[0-9a-fA-F]{128}$/.test(publicKey)) {
+    return null;
+  }
+  if (
+    rpId !== undefined &&
+    (typeof rpId !== "string" || !/^[a-z0-9.-]{1,253}$/i.test(rpId))
+  ) {
+    return null;
+  }
+  return {
+    kind: "webauthn",
+    id,
+    publicKey: publicKey as Hex,
+    ...(typeof rpId === "string" ? { rpId } : {}),
+  };
+}
+
+/**
+ * The Altana SDK's recoverFromPasskey error for a wallet that has not made
+ * its first transaction names the wallet address; returns it, or null.
+ */
+export function parseUnactivatedWalletAddress(message: string): Address | null {
+  const match =
+    /resolves to wallet (0x[0-9a-fA-F]{40}), but that wallet has no keys registered/.exec(
+      message
+    );
+  return match && isAddress(match[1]) ? getAddress(match[1]) : null;
+}
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -46,7 +103,7 @@ export function parseSavedAltanaWallets(
   const wallets: SavedAltanaWallet[] = [];
   for (const item of data) {
     if (!item || typeof item !== "object") continue;
-    const { address, lastUsedAt } = item as Record<string, unknown>;
+    const { address, lastUsedAt, credential } = item as Record<string, unknown>;
     if (typeof address !== "string" || !isAddress(address)) continue;
     if (typeof lastUsedAt !== "string" || Number.isNaN(Date.parse(lastUsedAt))) {
       continue;
@@ -54,7 +111,12 @@ export function parseSavedAltanaWallets(
     const checksummed = getAddress(address);
     if (seen.has(checksummed)) continue;
     seen.add(checksummed);
-    wallets.push({ address: checksummed, lastUsedAt });
+    const savedCredential = toSavedPasskeyCredential(credential);
+    wallets.push({
+      address: checksummed,
+      lastUsedAt,
+      ...(savedCredential ? { credential: savedCredential } : {}),
+    });
   }
   return wallets
     .sort((a, b) => Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt))
@@ -65,11 +127,19 @@ export function parseSavedAltanaWallets(
 export function upsertSavedAltanaWallet(
   wallets: readonly SavedAltanaWallet[],
   address: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  credential?: unknown
 ): SavedAltanaWallet[] {
   const checksummed = getAddress(address);
+  const savedCredential =
+    toSavedPasskeyCredential(credential) ??
+    wallets.find((w) => w.address === checksummed)?.credential;
   return [
-    { address: checksummed, lastUsedAt: now.toISOString() },
+    {
+      address: checksummed,
+      lastUsedAt: now.toISOString(),
+      ...(savedCredential ? { credential: savedCredential } : {}),
+    },
     ...wallets.filter((w) => w.address !== checksummed),
   ].slice(0, MAX_SAVED_ALTANA_WALLETS);
 }
@@ -105,11 +175,15 @@ export function readSavedAltanaWalletsRaw(
 
 export function rememberAltanaWallet(
   address: string,
+  credential?: unknown,
   storage: StorageLike | null = getLocalStorage()
 ): void {
   if (!isAddress(address)) return;
   const current = parseSavedAltanaWallets(readSavedAltanaWalletsRaw(storage));
-  writeSavedAltanaWallets(upsertSavedAltanaWallet(current, address), storage);
+  writeSavedAltanaWallets(
+    upsertSavedAltanaWallet(current, address, new Date(), credential),
+    storage
+  );
 }
 
 export function forgetAltanaWallet(

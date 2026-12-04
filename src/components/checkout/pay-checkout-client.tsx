@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   NATIVE_TOKEN,
+  signerFromPasskey,
   type BalancesResult,
   type Client as AltanaClient,
   type PasskeySigner,
@@ -65,6 +66,7 @@ import {
 import {
   forgetAltanaWallet,
   parseSavedAltanaWallets,
+  parseUnactivatedWalletAddress,
   readSavedAltanaWalletsRaw,
   rememberAltanaWallet,
   subscribeSavedAltanaWallets,
@@ -228,6 +230,10 @@ export function PayCheckoutClient({
   const [copiedAltanaAddress, setCopiedAltanaAddress] = useState<string | null>(
     null
   );
+  // null = unknown; false = passkey not yet registered on chain (first payment pending).
+  const [altanaWalletActivated, setAltanaWalletActivated] = useState<
+    boolean | null
+  >(null);
   // Altana wallets this device has used before (public addresses only).
   const savedAltanaWalletsRaw = useSyncExternalStore(
     subscribeSavedAltanaWallets,
@@ -950,6 +956,38 @@ export function PayCheckoutClient({
     }
   }
 
+  /**
+   * recoverFromPasskey rebuilds the signer from chain state, which only exists
+   * after the wallet's first transaction. For a wallet created on this device
+   * that has not paid yet, rebuild the signer from the saved PUBLIC passkey
+   * credential instead (signing still needs the device passkey).
+   */
+  async function recoverAltanaWalletWithSavedFallback(
+    client: AltanaClient
+  ): Promise<{ address: string; signer: PasskeySigner }> {
+    try {
+      return await client.recoverFromPasskey({
+        chainId: CELO_MAINNET_CHAIN_ID,
+      });
+    } catch (err) {
+      const messages = [
+        err instanceof Error ? err.message : String(err),
+        err instanceof Error && err.cause instanceof Error ? err.cause.message : "",
+      ];
+      const address = messages
+        .map(parseUnactivatedWalletAddress)
+        .find((a): a is Address => a !== null);
+      if (!address) throw err;
+      const saved = savedAltanaWallets.find((w) => w.address === address);
+      if (saved?.credential) {
+        return { address, signer: signerFromPasskey(saved.credential) };
+      }
+      throw new Error(
+        `This passkey belongs to Altana wallet ${address}, which was created but never activated (a wallet activates with its first payment). This device has no saved setup for it, so it cannot be reopened. Do not send funds to it: remove it, delete that passkey from your phone, and create a new wallet.`
+      );
+    }
+  }
+
   async function connectAltanaPasskeyWallet(mode: "create" | "recover") {
     if (actionInFlightRef.current) return;
     if (
@@ -980,9 +1018,7 @@ export function PayCheckoutClient({
           ? await client.createPasskeyWallet({
               name: "TapYeti Celo Wallet",
             })
-          : await client.recoverFromPasskey({
-              chainId: CELO_MAINNET_CHAIN_ID,
-            });
+          : await recoverAltanaWalletWithSavedFallback(client);
 
       const wallet: AltanaWallet = { address: getAddress(created.address) };
       const connected: ConnectedAltanaAccount = {
@@ -991,7 +1027,16 @@ export function PayCheckoutClient({
       };
       setAltanaAccount(connected);
       setAltanaSession(null);
-      rememberAltanaWallet(wallet.address);
+      setAltanaWalletActivated(null);
+      rememberAltanaWallet(wallet.address, created.signer.credential);
+      void getCeloPublicClient()
+        .getCode({ address: wallet.address })
+        .then((code) => {
+          if (isMountedRef.current) {
+            setAltanaWalletActivated(Boolean(code && code !== "0x"));
+          }
+        })
+        .catch(() => undefined);
 
       const bal = await refreshAltanaBalancesAndRecovery(wallet);
 
@@ -1031,6 +1076,7 @@ export function PayCheckoutClient({
   function disconnectAltanaWallet() {
     if (actionInFlightRef.current) return;
     setAltanaAccount(null);
+    setAltanaWalletActivated(null);
     setAltanaBalances(null);
     setFeeQuote(null);
     setFeeQuoteError("");
@@ -2099,6 +2145,13 @@ export function PayCheckoutClient({
                               <p className="break-all font-mono text-[11px] font-semibold text-navy">
                                 {saved.address}
                               </p>
+                              {!saved.credential && (
+                                <p className="mt-1 text-[10px] leading-relaxed text-[#7c4a08]">
+                                  Saved before TapYeti kept setup details. If
+                                  this wallet has never made a payment, it
+                                  can&apos;t be reopened: don&apos;t fund it.
+                                </p>
+                              )}
                               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold">
                                 <button
                                   type="button"
@@ -2230,6 +2283,17 @@ export function PayCheckoutClient({
                           View on Celoscan
                         </a>
                       </div>
+                      {altanaWalletActivated === false && (
+                        <p
+                          role="note"
+                          className="mt-2 rounded-lg border border-[#efd596] bg-[#fef7e6] px-2.5 py-2 text-[11px] leading-relaxed text-[#7c4a08]"
+                        >
+                          Not activated yet: this wallet goes live with its
+                          first payment. Until then it can only be reopened on
+                          this device and browser, so fund it and pay from here,
+                          and don&apos;t clear this browser&apos;s data first.
+                        </p>
+                      )}
                       {altanaBalances && (
                         <div className="mt-1.5 flex items-center justify-between border-t border-[#b7e1cc]/70 pt-1.5 font-mono text-[11px] text-slate">
                           <span>

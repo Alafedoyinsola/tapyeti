@@ -7,8 +7,10 @@ import {
   SAVED_ALTANA_WALLETS_KEY,
   forgetAltanaWallet,
   parseSavedAltanaWallets,
+  parseUnactivatedWalletAddress,
   readSavedAltanaWalletsRaw,
   rememberAltanaWallet,
+  toSavedPasskeyCredential,
   upsertSavedAltanaWallet,
 } from "../src/lib/altana/saved-wallets.ts";
 
@@ -28,7 +30,7 @@ function memoryStorage() {
 describe("Saved Altana wallets (per device)", () => {
   it("remembers a wallet and reads it back checksummed", () => {
     const storage = memoryStorage();
-    rememberAltanaWallet(A.toLowerCase(), storage);
+    rememberAltanaWallet(A.toLowerCase(), undefined, storage);
     const wallets = parseSavedAltanaWallets(readSavedAltanaWalletsRaw(storage));
     assert.equal(wallets.length, 1);
     assert.equal(wallets[0].address, A);
@@ -55,7 +57,7 @@ describe("Saved Altana wallets (per device)", () => {
 
   it("forgets a wallet and clears the key when the list is empty", () => {
     const storage = memoryStorage();
-    rememberAltanaWallet(A, storage);
+    rememberAltanaWallet(A, undefined, storage);
     forgetAltanaWallet(A, storage);
     assert.equal(storage.map.has(SAVED_ALTANA_WALLETS_KEY), false);
   });
@@ -77,9 +79,72 @@ describe("Saved Altana wallets (per device)", () => {
 
   it("stores only the public address and timestamp", () => {
     const storage = memoryStorage();
-    rememberAltanaWallet(A, storage);
+    rememberAltanaWallet(A, undefined, storage);
     const stored = JSON.parse(storage.map.get(SAVED_ALTANA_WALLETS_KEY));
     assert.deepEqual(Object.keys(stored[0]).sort(), ["address", "lastUsedAt"]);
+  });
+});
+
+const CRED = {
+  kind: "webauthn",
+  id: "m1-bMPuAqpW_abcdEFGH12",
+  publicKey: `0x${"ab".repeat(64)}`,
+  rpId: "tapyeti.vercel.app",
+};
+
+describe("Saved passkey credential (wallets not yet activated on chain)", () => {
+  it("stores the public WebAuthn credential with the wallet", () => {
+    const storage = memoryStorage();
+    rememberAltanaWallet(A, CRED, storage);
+    const [w] = parseSavedAltanaWallets(readSavedAltanaWalletsRaw(storage));
+    assert.deepEqual(w.credential, CRED);
+  });
+
+  it("keeps the credential when the wallet is used again without one", () => {
+    const storage = memoryStorage();
+    rememberAltanaWallet(A, CRED, storage);
+    rememberAltanaWallet(A, undefined, storage);
+    const [w] = parseSavedAltanaWallets(readSavedAltanaWalletsRaw(storage));
+    assert.deepEqual(w.credential, CRED);
+  });
+
+  it("refuses headless credentials that carry a private key", () => {
+    assert.equal(
+      toSavedPasskeyCredential({
+        kind: "headless",
+        privateKey: `0x${"11".repeat(32)}`,
+        publicKey: CRED.publicKey,
+      }),
+      null
+    );
+    const storage = memoryStorage();
+    rememberAltanaWallet(
+      A,
+      { kind: "headless", privateKey: `0x${"11".repeat(32)}`, publicKey: CRED.publicKey },
+      storage
+    );
+    assert.equal(storage.map.get(SAVED_ALTANA_WALLETS_KEY).includes("privateKey"), false);
+  });
+
+  it("drops a malformed credential but keeps the wallet", () => {
+    const [w] = parseSavedAltanaWallets(
+      JSON.stringify([
+        { address: A, lastUsedAt: "2026-12-01T00:00:00Z", credential: { ...CRED, publicKey: "0x12" } },
+      ])
+    );
+    assert.equal(w.address, A);
+    assert.equal(w.credential, undefined);
+  });
+
+  it("reads the wallet address from the SDK's not-activated error", () => {
+    const msg =
+      "Picked passkey resolves to wallet 0xf46ea60d47873d2307af70054d3b28e63032221d, but that wallet has no keys registered in KeyStore yet. Either: ...";
+    assert.equal(
+      parseUnactivatedWalletAddress(msg).toLowerCase(),
+      "0xf46ea60d47873d2307af70054d3b28e63032221d"
+    );
+    assert.match(parseUnactivatedWalletAddress(msg), /^0x[0-9a-fA-F]{40}$/);
+    assert.equal(parseUnactivatedWalletAddress("Passkey cancelled"), null);
   });
 });
 
@@ -96,7 +161,12 @@ describe("[STATIC SOURCE CHECK] Checkout shows a copyable Altana address", () =>
   });
 
   it("saves the wallet after a successful passkey connect", () => {
-    assert.match(src, /setAltanaAccount\(connected\);[\s\S]{0,80}rememberAltanaWallet\(wallet\.address\)/);
+    assert.match(src, /rememberAltanaWallet\(wallet\.address, created\.signer\.credential\)/);
+  });
+
+  it("reopens a not-yet-activated wallet from the saved credential", () => {
+    assert.match(src, /signerFromPasskey\(saved\.credential\)/);
+    assert.match(src, /altanaWalletActivated === false/);
   });
 
   it("warns before creating a second wallet on the same device", () => {
